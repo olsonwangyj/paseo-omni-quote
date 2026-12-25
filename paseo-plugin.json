@@ -1,0 +1,15 @@
+{
+  "id": "omni-quote",
+  "name": "OmniQuote",
+  "description": "All-in-one quoting for Paseo: floating selection bar for chats, terminals, and files, PR-review annotation queue, Codex-style Side Chat, and mobile quote drawer.",
+  "translations": {
+    "zh-CN": {
+      "name": "全能引用",
+      "description": "Paseo 全能引用插件：支持聊天、终端与文件划词引用、PR Review 式多段批注队列、Codex 风格旁路对话，以及移动端原生引用抽屉。"
+    }
+  },
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.4"
+  }
+}
