@@ -14,6 +14,8 @@
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "README.md",
+    "CHANGELOG.md",
+    "assets/",
     "index.client.ts",
     "index.client.tsx",
     "index.server.ts",
@@ -23,7 +25,10 @@
     "shared/"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --import ./tests/resolve-ts.mjs --test tests/*.test.ts",
+    "audit": "node scripts/check-release.mjs",
+    "check": "npm run typecheck && npm test && npm run audit"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.4",
