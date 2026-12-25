@@ -2,6 +2,7 @@
   "id": "omni-quote",
   "name": "OmniQuote",
   "description": "All-in-one quoting for Paseo: floating selection bar for chats, terminals, and files, PR-review annotation queue, Codex-style Side Chat, and mobile quote drawer.",
+  "icon": "assets/icon.png",
   "translations": {
     "zh-CN": {
       "name": "全能引用",
