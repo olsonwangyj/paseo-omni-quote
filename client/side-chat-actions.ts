@@ -91,6 +91,7 @@ export async function startSideChat(
       thinkingOptionId: thinking ?? undefined,
       systemPrompt: buildSideChatInstructions(input.readOnlyGuard),
     },
+    metadata: { "omni-quote.sideChat": true },
     parent: input.agentId,
     images: input.files?.images.length ? input.files.images : undefined,
     attachments: attachments.length > 0 ? attachments : undefined,

@@ -9,6 +9,7 @@ import {
   type PluginAgentPanelProps,
   type PluginClientContext,
   useAgent,
+  useAgents,
   useTabState,
   useTranslation,
 } from "@getpaseo/plugin/client";
@@ -162,18 +163,30 @@ export function createSideDraftPanelComponent(
       settingsStore.get,
       settingsStore.get,
     );
-    const activeSideId = useSyncExternalStore(
+    const rememberedSideId = useSyncExternalStore(
       registry.subscribe,
       () => registry.getActiveSideChat(agentId),
       () => null,
     );
+    const persistedSideRefs = useAgents({
+      where: (item) =>
+        item.parentAgentId === agentId &&
+        !item.background &&
+        item.status !== "closed" &&
+        item.metadata["omni-quote.sideChat"] === true,
+      orderBy: ["lastActivityAt", "desc"],
+    });
+    const activeSideId = rememberedSideId ?? persistedSideRefs[0]?.id ?? null;
     const activeSideAgent = useAgent(activeSideId ?? "", (agent) => ({
       id: agent.id,
       status: agent.status,
       title: agent.title,
     }));
     const canReuse = Boolean(
-      hostSettings.sideChat.reuseExisting && activeSideId && activeSideAgent,
+      hostSettings.sideChat.reuseExisting &&
+        activeSideId &&
+        activeSideAgent &&
+        activeSideAgent.status !== "closed",
     );
     const [reuseMode, setReuseMode] = useState<boolean>(canReuse);
     const [size, setSize] = useState({ width: 340, height: 480 });

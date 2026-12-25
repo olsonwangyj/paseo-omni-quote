@@ -488,7 +488,12 @@ function readDomSnapshot(
   const rawText = hostMarkdown(start) ?? selection.toString();
 
   if (chatRoot) {
-    const agentId = agentIdOf(nearestUnique(chatRoot, ACTIVE_AGENT_TAB));
+    const sideContainer = chatRoot.closest(`[data-testid^="${SIDE_CHAT_TESTID_PREFIX}"]`);
+    const sideTestId = sideContainer?.getAttribute("data-testid") ?? null;
+    const sideAgentId = sideTestId?.startsWith(SIDE_CHAT_TESTID_PREFIX)
+      ? sideTestId.slice(SIDE_CHAT_TESTID_PREFIX.length) || null
+      : null;
+    const agentId = sideAgentId ?? agentIdOf(nearestUnique(chatRoot, ACTIVE_AGENT_TAB));
     return {
       surface: "chat",
       source: {
