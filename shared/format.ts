@@ -41,9 +41,14 @@ export function formatQuote(source: QuoteSource): string {
   return body.startsWith(">") ? `> ${source.caption}\n>\n${body}` : `> ${source.caption}\n${body}`;
 }
 
+const ALREADY_FENCED = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*\n\1$/;
+
 function formatQuoteBody(source: QuoteSource): string {
   const code = source.code;
   const text = code ? normalizeQuoteText(source.text) : normalizeQuoteText(source.text).trim();
+  if (code && ALREADY_FENCED.test(text)) {
+    return text;
+  }
   if (code && text.includes("\n")) {
     return wrapFencedCode(text, code.language);
   }
@@ -58,7 +63,12 @@ function formatQuoteBody(source: QuoteSource): string {
 export function formatSideSelection(source: QuoteSource): string {
   const code = source.code;
   const text = code ? normalizeQuoteText(source.text) : normalizeQuoteText(source.text).trim();
-  const body = code && text.includes("\n") ? wrapFencedCode(text, code.language) : text;
+  const body =
+    code && ALREADY_FENCED.test(text)
+      ? text
+      : code && text.includes("\n")
+        ? wrapFencedCode(text, code.language)
+        : text;
   return source.caption ? `${source.caption}\n${body}` : body;
 }
 
