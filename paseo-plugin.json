@@ -6,10 +6,19 @@
   "translations": {
     "zh-CN": {
       "name": "全能引用",
-      "description": "Paseo 全能引用插件：支持聊天、终端与文件划词引用、PR Review 式多段批注队列、Codex 风格旁路对话，以及移动端原生引用抽屉。"
+      "description": "Paseo 全能引用插件：支持聊天、终端与文件划词引用、PR Review 式多段批注队列、Codex 风格旁路对话，以及移动端原生引用抽屉。",
+      "media": [
+        "assets/preview-desktop-zh-CN.png",
+        "assets/preview-sidechat-zh-CN.png",
+        "assets/preview-mobile-zh-CN.png"
+      ]
     }
   },
-  "media": [],
+  "media": [
+    "assets/preview-desktop-en.png",
+    "assets/preview-sidechat-en.png",
+    "assets/preview-mobile-en.png"
+  ],
   "requirements": {
     "paseo": ">=0.22.4"
   }
