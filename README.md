@@ -6,6 +6,7 @@ An All-in-One quoting plugin for [Paseo](https://paseo.sh) across desktop, web, 
 
 1. **Restrained Single-Row Desktop / Web Floating Selection Bar**
    - Default single row with 4 core actions: **Quote (`Q`)**, **Note (`A`)**, **Side (`S`)**, and **Copy**.
+   - **Compact Quote Pill by default**: **Quote (`Q`)** attaches a clean quote pill above the composer so the input box stays uncluttered (inline Markdown insertion is selectable in Settings, and sent Markdown quotes render as collapsible Quote Cards in the chat timeline).
    - **Multi-surface extraction**:
      - **Chat messages**: lossless Markdown serialization via Paseo's copy handler, preserving code fences with language tags, inline code, tables, lists, and indentation.
      - **Terminal output (`.xterm`)**: auto-detects terminal tab title and wraps output in a `console` fenced code block.
@@ -38,7 +39,7 @@ Active only while the floating bar is visible and focus is not inside an editabl
 
 | Key | Action |
 | --- | --- |
-| `Q` | Quote selection into composer, add newline, and focus |
+| `Q` | Attach selection as a compact quote pill above the composer (or insert inline Markdown via Settings) |
 | `A` | Open inline review note card and add to annotation queue |
 | `S` | Queue selection into right-hand Side Chat draft panel |
 | `1`–`9` | Quote selection immediately followed by quick phrase 1–9 |
