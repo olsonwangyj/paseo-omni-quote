@@ -2,6 +2,15 @@
 
 All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Multiple quoted messages per conversation**: Each transformed quoted `user_message` now carries a unique, deterministic plugin timeline id (`messageId` / `clientMessageId` / text hash), so Quote Cards no longer collide and disappear.
+- **Multi-quote parsing**: Interleaved `quote → reply → quote → reply` messages (with or without `---`), lead text before the first quote, `>text` / indented blockquotes, and `>` lines inside reply code fences are now parsed correctly.
+
+### Changed
+- **Quote Card visuals**: Quoted messages render as one cohesive right-aligned user bubble with recessed inset Quote Cards (accent bar, inline Markdown, file / terminal / code headers, smart collapse) followed by each reply, plus hairline-separated summaries.
+
 ## [1.0.0] - 2026-12-26
 
 ### Added
