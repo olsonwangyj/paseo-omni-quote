@@ -16,6 +16,7 @@ import {
   createAnnotationItem,
 } from "./shared/annotation";
 import {
+  buildQuotedTimelineItemId,
   parseQuotedUserMessage,
   QuotedMessageDataSchema,
 } from "./shared/quote-message";
@@ -120,6 +121,9 @@ export default function contribute(client: PluginClientContext) {
         items: [
           {
             type: "plugin",
+            // Paseo keys plugin timeline items by `${pluginId}/${id}`; a unique id per message
+            // keeps multiple quoted messages in one conversation from colliding.
+            id: buildQuotedTimelineItemId(item),
             kind: "quoted-user-message",
             version: 1,
             data,
