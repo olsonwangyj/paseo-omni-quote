@@ -33,6 +33,7 @@ import {
   type DesktopSheetEntry,
   type FollowUp,
   type OmniQuoteSettingsValues,
+  type QuoteInsertMode,
   type ResolvedOmniQuoteSettings,
   type ShortcutsConfig,
 } from "../shared/settings";
@@ -160,6 +161,22 @@ export function createGeneralSettingsScreen({ onApplied }: SettingsCallbacks) {
 
         <SettingsSection title={t("settings.appearanceSection")}>
           <SettingsCard>
+            <SettingsSwitch
+              label={t("settings.renderQuoteCards")}
+              hint={t("settings.renderQuoteCardsHint")}
+              value={resolved.renderQuoteCards}
+              onValueChange={(value) => void patch({ renderQuoteCards: value })}
+            />
+            <SettingsSelect<QuoteInsertMode>
+              label={t("settings.quoteInsertMode")}
+              hint={t("settings.quoteInsertModeHint")}
+              value={resolved.quoteInsertMode}
+              options={[
+                { value: "inline", label: t("settings.insertModeInline") },
+                { value: "pill", label: t("settings.insertModePill") },
+              ]}
+              onValueChange={(value) => void patch({ quoteInsertMode: value })}
+            />
             <SettingsSwitch
               label={t("settings.showPhrasesInline")}
               hint={t("settings.showPhrasesInlineHint")}
