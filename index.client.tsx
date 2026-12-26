@@ -10,11 +10,8 @@ import {
 import { ComposerPill, copyText, Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
-import {
-  ANNOTATION_SOURCE_ID,
-  annotationAttachmentSource,
-  createAnnotationItem,
-} from "./shared/annotation";
+import { annotationAttachmentSource } from "./shared/annotation";
+import { quotePreview } from "./shared/format";
 import {
   buildQuotedTimelineItemId,
   parseQuotedUserMessage,
@@ -29,7 +26,9 @@ import {
 } from "./shared/settings";
 import { createAnnotationPillComponent } from "./client/annotation-pill";
 import { defaultFollowUps, messages } from "./client/i18n";
-import { attachQuoteAsPill, insertFormattedQuote } from "./client/insert";
+import { insertFormattedQuote } from "./client/insert";
+import { createQuoteDraftStore, type QuoteDraftStore } from "./client/quote-draft-store";
+import { createQuoteDraftTrayComponent } from "./client/quote-draft-tray";
 import { OmniQuoteSheet } from "./client/quote-sheet";
 import { QuotedUserMessageCard } from "./client/quote-timeline-item";
 import {
@@ -64,6 +63,7 @@ export default function contribute(client: PluginClientContext) {
   const settingsStore = createSimpleStore<ResolvedOmniQuoteSettings>(resolveSettings({}));
   const sideChatRegistry = createSideChatRegistry();
   const modalStore = createSheetModalStore();
+  const draftStore = createQuoteDraftStore();
 
   let stopped = false;
   let readingSettings = false;
@@ -76,7 +76,7 @@ export default function contribute(client: PluginClientContext) {
     removeHeaderButtons?.();
     removeHeaderButtons = null;
     if (entry === "header") {
-      removeHeaderButtons = registerHeaderButtons(client, settingsStore, sideChatRegistry);
+      removeHeaderButtons = registerHeaderButtons(client, settingsStore, sideChatRegistry, draftStore);
     }
   };
 
@@ -148,11 +148,20 @@ export default function contribute(client: PluginClientContext) {
     searchPlaceholder: messages.message("annotations.sourceSearchPlaceholder"),
   });
 
-  // 2. Compact ComposerPill for queued quotes & annotations (strictly hidden when count === 0)
+  // 2. Paired Quote-Bubble + Description Tray at bottom of chat (hidden when empty)
+  let removeQuoteDraftTray: (() => void) | null = null;
+  if (client.addChatFooterItem) {
+    removeQuoteDraftTray = client.addChatFooterItem({
+      id: "quote-draft-tray",
+      Component: createQuoteDraftTrayComponent(draftStore),
+    });
+  }
+
+  // 2b. Compact ComposerPill for queued quotes & annotations (strictly hidden when count === 0)
   const removeAnnotationPill = client.addComposerPillItem({
     id: "annotations",
     title: messages.message("annotations.pillTitle"),
-    Component: createAnnotationPillComponent(),
+    Component: createAnnotationPillComponent(draftStore),
   });
 
   // 3. Mobile Quote Drawer ComposerPill (+ Alt+Shift+Q modal host on desktop)
@@ -161,6 +170,7 @@ export default function contribute(client: PluginClientContext) {
     settingsStore,
     sideChatRegistry,
     modalStore,
+    draftStore,
   );
 
   // 4. Codex-style Side Chat panels (draft + native AgentChat view)
@@ -238,13 +248,13 @@ export default function contribute(client: PluginClientContext) {
       async quote(formattedQuote, agentId, followUp = "", meta) {
         const [composer] = agentId ? client.composers({ agentId }) : client.composers({ focused: true });
         if (!composer) return false;
-        if (settingsStore.get().quoteInsertMode === "pill") {
-          await attachQuoteAsPill(composer, {
+        if (settingsStore.get().quoteInsertMode === "pill" && agentId) {
+          draftStore.add(agentId, {
             id: createAnnotationId(),
-            formattedQuote,
-            preview: meta?.preview,
-            origin: meta?.origin,
-            followUp,
+            quote: formattedQuote,
+            comment: followUp.trim(),
+            preview: meta?.preview?.trim() || quotePreview(formattedQuote),
+            origin: meta?.origin ?? { kind: "chat", agentId },
           });
           return true;
         }
@@ -254,15 +264,17 @@ export default function contribute(client: PluginClientContext) {
       async annotate({ agentId, formattedQuote, comment, preview, origin }) {
         const [composer] = agentId ? client.composers({ agentId }) : client.composers({ focused: true });
         if (!composer) return null;
-        const item = createAnnotationItem({
-          id: createAnnotationId(),
-          quote: formattedQuote,
-          comment,
-          preview,
-          origin,
-        });
-        composer.addAttachment({ sourceId: ANNOTATION_SOURCE_ID, item });
-        return composer.attachments.filter((a) => a.sourceId === ANNOTATION_SOURCE_ID).length + 1;
+        if (agentId) {
+          return draftStore.add(agentId, {
+            id: createAnnotationId(),
+            quote: formattedQuote,
+            comment: comment.trim(),
+            preview: preview.trim() || quotePreview(formattedQuote),
+            origin,
+          });
+        }
+        await insertFormattedQuote(composer, formattedQuote, comment.trim());
+        return 1;
       },
       async openSideChat({ agentId, selection }) {
         const agent = client.paseo.agents.ref(agentId);
@@ -312,6 +324,8 @@ export default function contribute(client: PluginClientContext) {
     removeSideDraftPanel();
     removeQuoteDrawerPill();
     removeAnnotationPill();
+    removeQuoteDraftTray?.();
+    removeQuoteDraftTray = null;
     removeAttachmentSource();
     removeQuoteTimelineRenderer();
     removeQuoteTimelineTransformer();
@@ -323,6 +337,7 @@ function registerQuoteDrawerPill(
   settingsStore: SettingsStore,
   sideChatRegistry: SideChatRegistry,
   modalStore: SheetModalStore,
+  draftStore: QuoteDraftStore,
 ): () => void {
   const PopoverContent = (props: PluginComposerPillPopoverProps) => (
     <OmniQuoteSheet
@@ -330,6 +345,7 @@ function registerQuoteDrawerPill(
       client={client}
       settingsStore={settingsStore}
       sideChatRegistry={sideChatRegistry}
+      draftStore={draftStore}
     />
   );
 
@@ -391,6 +407,7 @@ function registerQuoteDrawerPill(
                 client={client}
                 settingsStore={settingsStore}
                 sideChatRegistry={sideChatRegistry}
+                draftStore={draftStore}
               />
             </Modal.Content>
           </Modal>
@@ -410,6 +427,7 @@ function registerHeaderButtons(
   client: PluginClientContext,
   settingsStore: SettingsStore,
   sideChatRegistry: SideChatRegistry,
+  draftStore: QuoteDraftStore,
 ): () => void {
   const buttons = new Map<string, PluginButtonRegistration>();
   const agentWorkspaces = new Map<string, string>();
@@ -422,6 +440,7 @@ function registerHeaderButtons(
       client={client}
       settingsStore={settingsStore}
       sideChatRegistry={sideChatRegistry}
+      draftStore={draftStore}
     />
   );
 

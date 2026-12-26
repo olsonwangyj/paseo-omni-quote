@@ -1253,8 +1253,10 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
     });
     if (!ok) {
       showToast(member.t("bar.noComposer"), "error", snap.anchor);
-    } else if (pillMode) {
+    } else if (pillMode && snap.agentId) {
       showToast(member.t("bar.quotedPill"), "info", snap.anchor);
+    } else if (pillMode) {
+      showToast(member.t("bar.quoted"), "info", snap.anchor);
     }
   };
 
