@@ -11,6 +11,7 @@
 import { Platform } from "react-native";
 import type { AnnotationOrigin } from "../shared/annotation";
 import { formatCompactQuote, formatQuote, formatSideSelection, type QuoteSource } from "../shared/format";
+import { parseCompactQuoteLine } from "../shared/quote-message";
 import type { WebQuoteMember, WebQuoteRegistry } from "./web-registry";
 
 export const SIDE_CHAT_TESTID_PREFIX = "omni-quote-side-chat-";
@@ -85,6 +86,7 @@ interface DomNode extends DomEventTarget {
 
 interface DomStyle {
   setProperty(name: string, value: string, priority?: string): void;
+  getPropertyValue(name: string): string;
   readonly color: string;
   readonly backgroundColor: string;
   readonly fontFamily: string;
@@ -93,8 +95,13 @@ interface DomStyle {
 interface DomElement extends DomNode {
   readonly tagName: string;
   readonly style: DomStyle;
+  readonly offsetTop: number;
   readonly offsetWidth: number;
   readonly offsetHeight: number;
+  readonly clientWidth: number;
+  readonly clientHeight: number;
+  readonly scrollTop: number;
+  readonly scrollLeft: number;
   textContent: string | null;
   innerHTML: string;
   hidden: boolean;
@@ -132,6 +139,8 @@ interface DomTextArea extends DomElement {
   readOnly: boolean;
   disabled: boolean;
   slot: string;
+  selectionStart: number | null;
+  selectionEnd: number | null;
 }
 
 interface DomFile {
@@ -176,12 +185,23 @@ declare const window: DomEventTarget & {
   getComputedStyle(element: DomElement): DomStyle;
   setTimeout(callback: () => void, ms: number): number;
   clearTimeout(handle: number): void;
+  requestAnimationFrame?(callback: () => void): number;
+  cancelAnimationFrame?(handle: number): void;
   btoa(data: string): string;
 };
+
+interface DomResizeObserver {
+  observe(target: DomElement): void;
+  unobserve(target: DomElement): void;
+  disconnect(): void;
+}
+
+declare const ResizeObserver: (new (callback: () => void) => DomResizeObserver) | undefined;
 
 declare const document: DomEventTarget & {
   readonly body: DomElement;
   readonly activeElement: DomElement | null;
+  elementFromPoint(x: number, y: number): DomElement | null;
   querySelector(selector: string): DomElement | null;
   querySelectorAll(selector: string): ArrayLike<DomElement>;
   createElement(tag: "div"): DomElement;
@@ -685,6 +705,10 @@ const SVG_ICON = {
   copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  fileCode:
+    '<path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/>',
+  terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 } as const;
 
 function iconSvg(path: string, size = 13.5): string {
@@ -925,6 +949,552 @@ const TOAST_CSS = `
 .toast[data-kind="error"] { color: var(--oq-danger); }
 `;
 
+const COMPOSER_OVERLAY_CSS = `
+:host { all: initial; }
+* { box-sizing: border-box; }
+.layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.clip {
+  position: fixed;
+  overflow: hidden;
+  pointer-events: none;
+}
+.band {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  background: var(--oq-mask-bg);
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: var(--oq-pill-h);
+  min-height: 17px;
+  padding: 0 3px 0 6px;
+  border-radius: 7px;
+  background: var(--oq-pill-bg);
+  border: 1px solid var(--oq-pill-border);
+  border-left: 2.5px solid var(--oq-accent);
+  font-family: var(--oq-font);
+  font-size: var(--oq-pill-fs);
+  line-height: 1.2;
+  color: var(--oq-muted);
+  overflow: hidden;
+  pointer-events: none;
+}
+.pill-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--oq-accent);
+}
+.pill-chip {
+  flex: 0 1 auto;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--oq-chip-bg);
+  color: var(--oq-accent);
+  font-weight: 600;
+  font-size: var(--oq-chip-fs);
+}
+.pill-chip.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.pill-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--oq-muted);
+}
+.pill-text.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--oq-code-fs);
+}
+.pill-close {
+  pointer-events: auto;
+  flex: 0 0 auto;
+  appearance: none;
+  border: 0;
+  margin: 0 0 0 2px;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--oq-close);
+  cursor: pointer;
+  transition: background 90ms ease, color 90ms ease;
+}
+.pill-close:hover {
+  background: var(--oq-close-hover-bg);
+  color: var(--oq-close-hover);
+}
+`;
+
+const QUOTE_LINE_RE = /^>\s+\S/;
+const HAS_QUOTE_LINE_RE = /^>\s+\S/m;
+const MIRROR_COPIED_PROPS = [
+  "padding-top",
+  "padding-right",
+  "padding-bottom",
+  "padding-left",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "font-variant",
+  "line-height",
+  "letter-spacing",
+  "word-spacing",
+  "tab-size",
+  "text-indent",
+  "text-transform",
+  "direction",
+  "word-break",
+  "overflow-wrap",
+] as const;
+
+function sampleOpaqueBackground(anchor: DomElement): Rgba {
+  for (let node: DomElement | null = anchor; node; node = node.parentElement) {
+    const color = parseColor(window.getComputedStyle(node).backgroundColor);
+    if (color && color[3] > 0.95) return color;
+  }
+  const fg = parseColor(window.getComputedStyle(anchor).color) ?? [224, 224, 228, 1];
+  return luminance(fg) > 0.5 ? [24, 24, 27, 1] : [250, 250, 250, 1];
+}
+
+function hasNearbyChatScroll(element: DomElement): boolean {
+  let node: DomElement | null = element.parentElement;
+  for (let depth = 0; depth < 8 && node; depth += 1) {
+    if (node.querySelector(CHAT_SCROLL)) return true;
+    node = node.parentElement;
+  }
+  return false;
+}
+
+function isChatComposerTextarea(ta: DomTextArea): boolean {
+  if (ta.getAttribute("data-omni-quote-note-input") !== null) return false;
+  if (ta.disabled || ta.readOnly) return false;
+  if (!isVisible(ta)) return false;
+  if (ta.closest(FILE_PANE) || ta.closest(TERMINAL)) return false;
+  if (ta.closest(`[data-testid^="${SIDE_CHAT_TESTID_PREFIX}"]`)) return true;
+  if (ta.closest(PANE)) return true;
+  return hasNearbyChatScroll(ta);
+}
+
+function agentIdForComposer(ta: DomTextArea): string | null {
+  const sideContainer = ta.closest(`[data-testid^="${SIDE_CHAT_TESTID_PREFIX}"]`);
+  const sideTestId = sideContainer?.getAttribute("data-testid") ?? null;
+  if (sideTestId?.startsWith(SIDE_CHAT_TESTID_PREFIX)) {
+    const id = sideTestId.slice(SIDE_CHAT_TESTID_PREFIX.length);
+    if (id) return id;
+  }
+  return agentIdOf(nearestUnique(ta, ACTIVE_AGENT_TAB)) ?? agentAt(ta);
+}
+
+interface ComposerOverlayHandle {
+  scheduleSync(followUpMs?: number): void;
+  destroy(): void;
+}
+
+/**
+ * Antigravity-style Shadow DOM overlay that decorates quote lines (`> ...`) inside visible
+ * Paseo chat composer `<textarea>` elements as compact rounded pills without mutating or
+ * reparenting Paseo's React-managed textarea DOM.
+ */
+function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverlayHandle {
+  const overlayHost = document.createElement("div");
+  overlayHost.setAttribute("data-omni-quote-composer-overlay", "");
+  for (const [prop, val] of [
+    ["position", "fixed"],
+    ["inset", "0"],
+    ["pointer-events", "none"],
+    ["z-index", "2147482000"],
+    ["margin", "0"],
+    ["padding", "0"],
+  ] as const) {
+    overlayHost.style.setProperty(prop, val, "important");
+  }
+  const overlayShadow = overlayHost.attachShadow({ mode: "open" });
+  overlayShadow.innerHTML = `<style>${COMPOSER_OVERLAY_CSS}</style><div class="layer"></div>`;
+  const layerEl = overlayShadow.querySelector(".layer")!;
+  document.body.appendChild(overlayHost);
+
+  // Shared offscreen mirror div for pixel-exact logical line geometry measurement.
+  const mirror = document.createElement("div");
+  mirror.setAttribute("data-omni-quote-mirror", "");
+  mirror.setAttribute("aria-hidden", "true");
+  for (const [prop, val] of [
+    ["position", "fixed"],
+    ["left", "-99999px"],
+    ["top", "0"],
+    ["visibility", "hidden"],
+    ["pointer-events", "none"],
+    ["overflow", "hidden"],
+    ["box-sizing", "border-box"],
+    ["border", "0"],
+    ["margin", "0"],
+    ["white-space", "pre-wrap"],
+    ["z-index", "-1"],
+  ] as const) {
+    mirror.style.setProperty(prop, val, "important");
+  }
+  document.body.appendChild(mirror);
+
+  const pillTargets = new Map<string, { textarea: DomTextArea; lineIndex: number }>();
+  const observedTextareas = new Set<DomTextArea>();
+  let rafHandle = 0;
+  let rafUsesTimeout = false;
+  let followUpTimer = 0;
+  let destroyed = false;
+
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+          scheduleSync();
+        })
+      : null;
+
+  const isPointUnoccluded = (ta: DomTextArea, x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
+    const hit = document.elementFromPoint(x, y);
+    return hit === ta || hit === overlayHost || (hit !== null && overlayHost.contains(hit));
+  };
+
+  const renderOverlay = () => {
+    rafHandle = 0;
+    if (destroyed) return;
+
+    pillTargets.clear();
+    const candidates = Array.from(document.querySelectorAll("textarea")) as DomTextArea[];
+    const nextObserved = new Set<DomTextArea>();
+    const clipHtmlParts: string[] = [];
+    let nextPillId = 1;
+
+    for (const ta of candidates) {
+      const rawValue = ta.value;
+      if (!rawValue || !HAS_QUOTE_LINE_RE.test(rawValue)) continue;
+      if (!isChatComposerTextarea(ta)) continue;
+
+      const rect = ta.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 16) continue;
+      if (
+        rect.bottom <= 0 ||
+        rect.top >= window.innerHeight ||
+        rect.right <= 0 ||
+        rect.left >= window.innerWidth
+      ) {
+        continue;
+      }
+
+      nextObserved.add(ta);
+
+      const cs = window.getComputedStyle(ta);
+      const borderTop = Number.parseFloat(cs.getPropertyValue("border-top-width")) || 0;
+      const borderLeft = Number.parseFloat(cs.getPropertyValue("border-left-width")) || 0;
+      const padLeft = Number.parseFloat(cs.getPropertyValue("padding-left")) || 0;
+      const padRight = Number.parseFloat(cs.getPropertyValue("padding-right")) || 0;
+      const clipLeft = rect.left + borderLeft;
+      const clipTop = rect.top + borderTop;
+      const clipWidth = ta.clientWidth;
+      const clipHeight = ta.clientHeight;
+      if (clipWidth < 30 || clipHeight < 14) continue;
+
+      const visLeft = Math.max(0, clipLeft);
+      const visRight = Math.min(window.innerWidth, clipLeft + clipWidth);
+      const visTop = Math.max(0, clipTop);
+      const visBottom = Math.min(window.innerHeight, clipTop + clipHeight);
+      if (visRight - visLeft < 24 || visBottom - visTop < 12) continue;
+
+      // Modal / popover occlusion guard: hide pills immediately if another layer covers this textarea.
+      const sampleX1 = visLeft + Math.min(20, (visRight - visLeft) * 0.25);
+      const sampleX2 = (visLeft + visRight) / 2;
+      const sampleY = (visTop + visBottom) / 2;
+      if (!isPointUnoccluded(ta, sampleX1, sampleY) || !isPointUnoccluded(ta, sampleX2, sampleY)) {
+        continue;
+      }
+
+      // Sync mirror styles to match the exact wrapping box and typography of this textarea.
+      mirror.style.setProperty("width", `${clipWidth}px`, "important");
+      for (const prop of MIRROR_COPIED_PROPS) {
+        const val = cs.getPropertyValue(prop);
+        if (val) mirror.style.setProperty(prop, val, "important");
+      }
+      if (!cs.getPropertyValue("overflow-wrap")) {
+        mirror.style.setProperty("overflow-wrap", "break-word", "important");
+      }
+
+      const lines = rawValue.replace(/\r\n?/g, "\n").split("\n");
+      mirror.textContent = "";
+      const lineEls: DomElement[] = [];
+      for (const line of lines) {
+        const row = document.createElement("div");
+        row.textContent = line.length > 0 ? line : "\u200b";
+        mirror.appendChild(row);
+        lineEls.push(row);
+      }
+
+      const isActive = document.activeElement === ta;
+      const selStart = ta.selectionStart ?? -1;
+      const selEnd = ta.selectionEnd ?? -1;
+      const scrollTop = ta.scrollTop;
+      const innerWidth = Math.max(20, clipWidth - padLeft - padRight);
+      const fontSize = Number.parseFloat(cs.getPropertyValue("font-size")) || 13.5;
+      const computedLineHeight = Number.parseFloat(cs.getPropertyValue("line-height"));
+      const lineHeight =
+        Number.isFinite(computedLineHeight) && computedLineHeight > 0
+          ? computedLineHeight
+          : Math.round(fontSize * 1.45);
+      const pillHeight = Math.max(17, Math.min(24, Math.round(lineHeight - 1)));
+
+      const bandsHtml: string[] = [];
+      let charOffset = 0;
+      const removeLabel = registry.anyMember()?.t("draftTray.removeQuote") ?? "Remove quote";
+
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i]!;
+        const lineStart = charOffset;
+        const lineEnd = lineStart + line.length;
+        charOffset = lineEnd + 1;
+
+        if (!QUOTE_LINE_RE.test(line)) continue;
+
+        // Caret-aware: leave the raw text 100% native when caret/selection overlaps this line.
+        if (
+          isActive &&
+          selStart >= 0 &&
+          selEnd >= 0 &&
+          selStart <= lineEnd &&
+          selEnd >= lineStart
+        ) {
+          continue;
+        }
+
+        const rowEl = lineEls[i]!;
+        const bandTop = rowEl.offsetTop - scrollTop;
+        const bandHeight = Math.max(lineHeight, rowEl.offsetHeight);
+        if (bandTop + bandHeight <= 0 || bandTop >= clipHeight) continue;
+
+        const screenCenterY = clipTop + bandTop + Math.min(bandHeight, lineHeight) / 2;
+        if (
+          screenCenterY >= visTop &&
+          screenCenterY <= visBottom &&
+          !isPointUnoccluded(ta, sampleX1, screenCenterY)
+        ) {
+          continue;
+        }
+
+        const content = line.replace(/^>\s+/, "");
+        const compact = parseCompactQuoteLine(content);
+        let iconPath: string = SVG_ICON.quote;
+        let chipHtml = "";
+        let bodyText = content;
+        let monoBody = false;
+
+        if (compact?.sourceKind === "file") {
+          iconPath = SVG_ICON.fileCode;
+          chipHtml = `<span class="pill-chip mono">${escapeHtml(compact.caption)}</span>`;
+          bodyText = compact.body;
+          monoBody = !compact.isMarkdown;
+        } else if (compact?.sourceKind === "terminal") {
+          iconPath = SVG_ICON.terminal;
+          chipHtml = `<span class="pill-chip">${escapeHtml(compact.caption)}</span>`;
+          bodyText = compact.body;
+          monoBody = true;
+        }
+
+        const pillId = `p${nextPillId++}`;
+        pillTargets.set(pillId, { textarea: ta, lineIndex: i });
+        bandsHtml.push(
+          `<div class="band" style="left:${padLeft}px;top:${Math.round(bandTop)}px;width:${innerWidth}px;height:${Math.round(bandHeight)}px;">` +
+            `<div class="pill">` +
+            `<span class="pill-icon">${iconSvg(iconPath, 11.5)}</span>` +
+            chipHtml +
+            `<span class="pill-text${monoBody ? " mono" : ""}">${escapeHtml(bodyText)}</span>` +
+            `<button type="button" class="pill-close" data-pill-id="${pillId}" aria-label="${escapeHtml(removeLabel)}" title="${escapeHtml(removeLabel)}">${iconSvg(SVG_ICON.close, 10.5)}</button>` +
+            `</div>` +
+            `</div>`,
+        );
+      }
+
+      mirror.textContent = "";
+
+      if (bandsHtml.length === 0) continue;
+
+      const maskBg = sampleOpaqueBackground(ta);
+      const dark = luminance(maskBg) < 0.5;
+      let fg = parseColor(cs.color) ?? (dark ? [228, 228, 232, 1] : [24, 24, 27, 1]);
+      if (Math.abs(luminance(fg) - luminance(maskBg)) < 0.32) {
+        fg = dark ? [228, 228, 232, 1] : [24, 24, 27, 1];
+      }
+      const accent = dark ? "#818cf8" : "#4f46e5";
+      const pillBg = dark ? "rgba(129, 140, 248, 0.12)" : "rgba(79, 70, 229, 0.075)";
+      const pillBorder = dark ? "rgba(129, 140, 248, 0.25)" : "rgba(79, 70, 229, 0.20)";
+      const chipBg = dark ? "rgba(129, 140, 248, 0.18)" : "rgba(79, 70, 229, 0.11)";
+      const pillFs = Math.max(11, Math.round((fontSize - 1.5) * 10) / 10);
+      const chipFs = Math.max(10.5, Math.round((fontSize - 2) * 10) / 10);
+      const codeFs = Math.max(10.5, Math.round((fontSize - 2) * 10) / 10);
+      const fontStack = (cs.fontFamily || "system-ui, -apple-system, sans-serif").replace(/"/g, "'");
+
+      const clipStyle = [
+        `left:${Math.round(clipLeft)}px`,
+        `top:${Math.round(clipTop)}px`,
+        `width:${Math.round(clipWidth)}px`,
+        `height:${Math.round(clipHeight)}px`,
+        `--oq-mask-bg:${css(maskBg)}`,
+        `--oq-pill-bg:${pillBg}`,
+        `--oq-pill-border:${pillBorder}`,
+        `--oq-chip-bg:${chipBg}`,
+        `--oq-accent:${accent}`,
+        `--oq-muted:${css(fg, 0.78)}`,
+        `--oq-close:${css(fg, 0.48)}`,
+        `--oq-close-hover:${css(fg, 0.92)}`,
+        `--oq-close-hover-bg:${css(fg, dark ? 0.14 : 0.09)}`,
+        `--oq-font:${fontStack}`,
+        `--oq-pill-h:${pillHeight}px`,
+        `--oq-pill-fs:${pillFs}px`,
+        `--oq-chip-fs:${chipFs}px`,
+        `--oq-code-fs:${codeFs}px`,
+      ].join(";");
+
+      clipHtmlParts.push(`<div class="clip" style="${clipStyle}">${bandsHtml.join("")}</div>`);
+    }
+
+    if (resizeObserver) {
+      for (const prev of [...observedTextareas]) {
+        if (!nextObserved.has(prev) || !prev.isConnected) {
+          resizeObserver.unobserve(prev);
+          observedTextareas.delete(prev);
+        }
+      }
+      for (const ta of nextObserved) {
+        if (!observedTextareas.has(ta)) {
+          resizeObserver.observe(ta);
+          observedTextareas.add(ta);
+        }
+      }
+    }
+
+    layerEl.innerHTML = clipHtmlParts.join("");
+  };
+
+  const scheduleSync = (followUpMs?: number) => {
+    if (destroyed) return;
+    if (rafHandle === 0) {
+      if (typeof window.requestAnimationFrame === "function") {
+        rafUsesTimeout = false;
+        rafHandle = window.requestAnimationFrame(renderOverlay);
+      } else {
+        rafUsesTimeout = true;
+        rafHandle = window.setTimeout(renderOverlay, 16);
+      }
+    }
+    if (followUpMs && followUpMs > 0) {
+      window.clearTimeout(followUpTimer);
+      followUpTimer = window.setTimeout(() => {
+        followUpTimer = 0;
+        scheduleSync();
+      }, followUpMs);
+    }
+  };
+
+  const onOverlayMouseDown: DomListener = (event) => {
+    const closeBtn = elementOf(event.target)?.closest(".pill-close");
+    if (!closeBtn) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const onOverlayClick: DomListener = (event) => {
+    const closeBtn = elementOf(event.target)?.closest(".pill-close");
+    if (!closeBtn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pillId = closeBtn.getAttribute("data-pill-id");
+    if (!pillId) return;
+    const target = pillTargets.get(pillId);
+    if (!target || !target.textarea.isConnected) return;
+
+    const agentId = agentIdForComposer(target.textarea);
+    const member = registry.owner(agentId) ?? registry.anyMember();
+    if (!member) return;
+    if (!agentId && document.activeElement !== target.textarea) {
+      target.textarea.focus({ preventScroll: true });
+    }
+    void member.removeLine(agentId, target.lineIndex).finally(() => {
+      scheduleSync(48);
+    });
+  };
+
+  const onImmediateSync: DomListener = () => scheduleSync();
+  const onFocusSync: DomListener = () => scheduleSync(48);
+  const onKeyUpSync: DomListener = (raw) => {
+    const key = (raw as DomKeyboardEvent).key;
+    scheduleSync(key === "Enter" ? 80 : undefined);
+  };
+  const onClickSync: DomListener = () => scheduleSync(80);
+
+  layerEl.addEventListener("mousedown", onOverlayMouseDown);
+  layerEl.addEventListener("click", onOverlayClick);
+  document.addEventListener("input", onImmediateSync, true);
+  document.addEventListener("keyup", onKeyUpSync, true);
+  document.addEventListener("mouseup", onImmediateSync, true);
+  document.addEventListener("click", onClickSync, true);
+  document.addEventListener("focus", onFocusSync, true);
+  document.addEventListener("blur", onImmediateSync, true);
+  document.addEventListener("selectionchange", onImmediateSync);
+  window.addEventListener("scroll", onImmediateSync, true);
+  window.addEventListener("resize", onImmediateSync);
+
+  scheduleSync();
+
+  return {
+    scheduleSync,
+    destroy() {
+      destroyed = true;
+      if (rafHandle !== 0) {
+        if (rafUsesTimeout) window.clearTimeout(rafHandle);
+        else window.cancelAnimationFrame?.(rafHandle);
+        rafHandle = 0;
+      }
+      window.clearTimeout(followUpTimer);
+      followUpTimer = 0;
+      resizeObserver?.disconnect();
+      observedTextareas.clear();
+      pillTargets.clear();
+      layerEl.removeEventListener("mousedown", onOverlayMouseDown);
+      layerEl.removeEventListener("click", onOverlayClick);
+      document.removeEventListener("input", onImmediateSync, true);
+      document.removeEventListener("keyup", onKeyUpSync, true);
+      document.removeEventListener("mouseup", onImmediateSync, true);
+      document.removeEventListener("click", onClickSync, true);
+      document.removeEventListener("focus", onFocusSync, true);
+      document.removeEventListener("blur", onImmediateSync, true);
+      document.removeEventListener("selectionchange", onImmediateSync);
+      window.removeEventListener("scroll", onImmediateSync, true);
+      window.removeEventListener("resize", onImmediateSync);
+      mirror.remove();
+      overlayHost.remove();
+    },
+  };
+}
+
 function modKeyLabel(): string {
   return /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl";
 }
@@ -1043,6 +1613,8 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
   toastShadow.innerHTML = `<style>${TOAST_CSS}</style><div class="toast" role="status"></div>`;
   const toastBody = toastShadow.querySelector(".toast")!;
   document.body.appendChild(toastHost);
+
+  const composerOverlay = installComposerBubbleOverlay(registry);
 
   let toastTimer = 0;
   const showToast = (text: string, kind: "info" | "error", anchor: DomElement | null) => {
@@ -1254,6 +1826,8 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
     });
     if (!ok) {
       showToast(member.t("bar.noComposer"), "error", snap.anchor);
+    } else {
+      composerOverlay.scheduleSync(50);
     }
   };
 
@@ -1517,6 +2091,7 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
       renderBar(current, currentMember);
       positionHost(current);
     }
+    composerOverlay.scheduleSync();
   });
 
   shadow.querySelector(".wrap")!.addEventListener("mousedown", onShadowMouseDown);
@@ -1543,6 +2118,7 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
     document.removeEventListener("selectionchange", onSelectionChange);
     window.removeEventListener("scroll", onViewportChange, true);
     window.removeEventListener("resize", onViewportChange);
+    composerOverlay.destroy();
     host.remove();
     toastHost.remove();
   };
