@@ -69,9 +69,46 @@ if (manifest.icon) {
   if (!fs.existsSync(iconPath)) fail(`Manifest icon not found: ${manifest.icon}`);
   else ok(`Manifest icon exists (${manifest.icon})`);
 }
-for (const mediaPath of manifest.media ?? []) {
-  if (!mediaPath.startsWith("https://") && !fs.existsSync(path.join(root, mediaPath))) {
-    fail(`Manifest media file missing: ${mediaPath}`);
+const SUPPORTED_MEDIA_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".mp4",
+  ".webm",
+]);
+
+function checkMediaList(list, label) {
+  let count = 0;
+  for (const mediaPath of list ?? []) {
+    if (typeof mediaPath !== "string" || !mediaPath.trim()) {
+      fail(`${label} contains an empty media entry`);
+      continue;
+    }
+    const cleanPath = mediaPath.split(/[?#]/)[0] ?? mediaPath;
+    const ext = path.extname(cleanPath).toLowerCase();
+    if (!SUPPORTED_MEDIA_EXTENSIONS.has(ext)) {
+      fail(`${label} has unsupported media extension "${ext || "(none)"}": ${mediaPath}`);
+      continue;
+    }
+    if (!mediaPath.startsWith("https://")) {
+      if (!fs.existsSync(path.join(root, mediaPath))) {
+        fail(`${label} file missing: ${mediaPath}`);
+        continue;
+      }
+    }
+    count += 1;
+  }
+  if (count > 0) {
+    ok(`${label} verified (${count} ${count === 1 ? "asset" : "assets"})`);
+  }
+}
+
+checkMediaList(manifest.media, "Manifest media");
+for (const [locale, entry] of Object.entries(manifest.translations ?? {})) {
+  if (entry && Array.isArray(entry.media)) {
+    checkMediaList(entry.media, `Manifest translations.${locale}.media`);
   }
 }
 
