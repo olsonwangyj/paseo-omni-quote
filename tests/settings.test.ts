@@ -4,6 +4,7 @@ import {
   DEFAULT_SHORTCUTS,
   hasShortcutConflict,
   normalizeShortcutKey,
+  omniQuoteSettings,
   resolveSettings,
   resolveShortcuts,
   usableFollowUps,
@@ -16,7 +17,8 @@ test("resolveSettings defaults preserve strict visual restraint", () => {
   assert.equal(s.showPhrasesInline, false);
   assert.equal(s.desktopSheetEntry, "none");
   assert.equal(s.renderQuoteCards, true);
-  assert.equal(s.quoteInsertMode, "inline");
+  assert.equal(s.quoteInsertMode, "pill");
+  assert.equal(omniQuoteSettings.schema.parse({}).quoteInsertMode, "pill");
   assert.equal(s.sideChat.enabled, true);
   assert.equal(s.sideChat.reuseExisting, true);
   assert.equal(s.sideChat.contextCharBudget, 60_000);

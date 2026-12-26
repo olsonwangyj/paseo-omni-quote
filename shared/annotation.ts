@@ -18,10 +18,10 @@ export const annotationsSearchRpc = defineRpc({
 
 export const annotationAttachmentSource = defineAttachmentSource({
   id: ANNOTATION_SOURCE_ID,
-  title: "OmniQuote Note",
+  title: "Quote",
   icon: "MessageSquareQuote",
-  pickerTitle: "Queued Review Notes",
-  searchPlaceholder: "Filter queued notes",
+  pickerTitle: "Queued Quotes & Notes",
+  searchPlaceholder: "Filter quotes & notes",
   search: annotationsSearchRpc,
 });
 
@@ -63,6 +63,16 @@ export interface AnnotationDraft {
   readonly origin: AnnotationOrigin;
 }
 
+function cleanSingleLinePreview(raw: string): string {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:>\s*)+/, "").trim())
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function formatOriginTitle(origin: AnnotationOrigin, fallbackPreview: string): string {
   if (origin.kind === "file") {
     if (origin.lineStart && origin.lineEnd) {
@@ -75,13 +85,35 @@ export function formatOriginTitle(origin: AnnotationOrigin, fallbackPreview: str
   }
   if (origin.kind === "markdown") return `${origin.path} · Markdown`;
   if (origin.kind === "terminal") return origin.name ? `Terminal: ${origin.name}` : "Terminal";
-  const singleLine = fallbackPreview.replace(/\s+/g, " ").trim();
+  const singleLine = cleanSingleLinePreview(fallbackPreview);
   return singleLine.length > 56 ? `${singleLine.slice(0, 55)}…` : singleLine || "Quote";
+}
+
+function formatAnnotationIdentifier(origin: AnnotationOrigin, title: string, preview: string): string {
+  if (origin.kind === "chat") {
+    const clean = cleanSingleLinePreview(preview);
+    if (!clean) return "Quote";
+    return clean.length > 32 ? `${clean.slice(0, 31)}…` : clean;
+  }
+  return title.length > 48 ? `${title.slice(0, 47)}…` : title;
+}
+
+export type AnnotationQueueKind = "quotes" | "notes" | "mixed";
+
+export function classifyAnnotationQueue(items: readonly PluginAttachmentItem[]): AnnotationQueueKind {
+  let withComment = 0;
+  for (const item of items) {
+    if (item.subtitle?.trim()) withComment++;
+  }
+  if (withComment === 0) return "quotes";
+  if (withComment === items.length) return "notes";
+  return "mixed";
 }
 
 export function createAnnotationItem(draft: AnnotationDraft): PluginAttachmentItem {
   const comment = draft.comment.trim();
   const title = formatOriginTitle(draft.origin, draft.preview);
+  const identifier = formatAnnotationIdentifier(draft.origin, title, draft.preview);
   const envelope = encodeURIComponent(
     JSON.stringify({
       v: 1,
@@ -94,7 +126,7 @@ export function createAnnotationItem(draft: AnnotationDraft): PluginAttachmentIt
 
   return {
     id: draft.id,
-    identifier: title.slice(0, 48),
+    identifier,
     title,
     ...(comment ? { subtitle: comment } : {}),
     url,

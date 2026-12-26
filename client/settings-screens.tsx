@@ -172,8 +172,8 @@ export function createGeneralSettingsScreen({ onApplied }: SettingsCallbacks) {
               hint={t("settings.quoteInsertModeHint")}
               value={resolved.quoteInsertMode}
               options={[
-                { value: "inline", label: t("settings.insertModeInline") },
                 { value: "pill", label: t("settings.insertModePill") },
+                { value: "inline", label: t("settings.insertModeInline") },
               ]}
               onValueChange={(value) => void patch({ quoteInsertMode: value })}
             />

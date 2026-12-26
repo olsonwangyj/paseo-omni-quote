@@ -136,14 +136,19 @@ export default function contribute(client: PluginClientContext) {
     Component: QuotedUserMessageCard,
   });
 
-  // 1. Official attachment source for PR-review queued annotations (cross-platform)
-  const removeAttachmentSource = client.addAttachmentSource(annotationAttachmentSource);
+  // 1. Official attachment source for queued quotes & review notes (cross-platform)
+  const removeAttachmentSource = client.addAttachmentSource({
+    ...annotationAttachmentSource,
+    title: messages.message("annotations.sourceTitle"),
+    pickerTitle: messages.message("annotations.sourcePickerTitle"),
+    searchPlaceholder: messages.message("annotations.sourceSearchPlaceholder"),
+  });
 
-  // 2. Compact ComposerPill for queued annotations (strictly hidden when count === 0)
+  // 2. Compact ComposerPill for queued quotes & annotations (strictly hidden when count === 0)
   const removeAnnotationPill = client.addComposerPillItem({
     id: "annotations",
     title: messages.message("annotations.pillTitle"),
-    Component: createAnnotationPillComponent(settingsStore),
+    Component: createAnnotationPillComponent(),
   });
 
   // 3. Mobile Quote Drawer ComposerPill (+ Alt+Shift+Q modal host on desktop)
