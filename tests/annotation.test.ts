@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  classifyAnnotationQueue,
   createAnnotationItem,
   decodeAnnotationItem,
   formatOriginTitle,
@@ -70,4 +71,56 @@ test("mergeAnnotationsToMarkdown separates queued notes with horizontal rules", 
   });
   assert.equal(mergeAnnotationsToMarkdown([a, b]), "> First\n\nFix A\n\n---\n\n> Second");
   assert.equal(formatOriginTitle({ kind: "terminal", name: "bash" }, "out"), "Terminal: bash");
+});
+
+test("createAnnotationItem produces crisp identifiers for file, terminal, and chat quotes", () => {
+  const fileItem = createAnnotationItem({
+    id: "f1",
+    quote: "> src/app.ts:12-20\n```ts\nconst x = 1;\n```",
+    comment: "",
+    preview: "const x = 1;",
+    origin: { kind: "file", path: "src/app.ts", lineStart: 12, lineEnd: 20, language: "ts" },
+  });
+  assert.equal(fileItem.identifier, "src/app.ts:12-20");
+
+  const termItem = createAnnotationItem({
+    id: "t1",
+    quote: "> Terminal: bash\n```console\nnpm test\n```",
+    comment: "",
+    preview: "npm test",
+    origin: { kind: "terminal", name: "bash" },
+  });
+  assert.equal(termItem.identifier, "Terminal: bash");
+
+  const chatItem = createAnnotationItem({
+    id: "c1",
+    quote: "> First line of a fairly long quoted message\n> second line",
+    comment: "",
+    preview: "> First line of a fairly long quoted message\n> second line",
+    origin: { kind: "chat", agentId: "agent-1" },
+  });
+  assert.ok(!chatItem.identifier.includes(">"));
+  assert.ok(chatItem.identifier.length <= 32);
+  assert.equal(chatItem.identifier, "First line of a fairly long quo…");
+});
+
+test("classifyAnnotationQueue distinguishes pure quotes, pure notes, and mixed queues", () => {
+  const pureQuote = createAnnotationItem({
+    id: "q1",
+    quote: "> Pure quote",
+    comment: "",
+    preview: "Pure quote",
+    origin: { kind: "chat" },
+  });
+  const note = createAnnotationItem({
+    id: "n1",
+    quote: "> Noted quote",
+    comment: "Please fix",
+    preview: "Noted quote",
+    origin: { kind: "chat" },
+  });
+
+  assert.equal(classifyAnnotationQueue([pureQuote]), "quotes");
+  assert.equal(classifyAnnotationQueue([note]), "notes");
+  assert.equal(classifyAnnotationQueue([pureQuote, note]), "mixed");
 });

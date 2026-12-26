@@ -7,17 +7,17 @@ import {
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   ANNOTATION_SOURCE_ID,
+  classifyAnnotationQueue,
   decodeAnnotationItem,
   mergeAnnotationsToMarkdown,
   updateAnnotationComment,
 } from "../shared/annotation";
 import { messages } from "./i18n";
 import { insertFormattedQuote } from "./insert";
-import type { SettingsStore } from "./stores";
 
 function AnnotationQueuePopover({
   theme,
@@ -110,6 +110,14 @@ function AnnotationQueuePopover({
     );
   }
 
+  const queueKind = classifyAnnotationQueue(items);
+  const headerText =
+    queueKind === "quotes"
+      ? t("annotations.headerQuotes", { count: items.length })
+      : queueKind === "notes"
+        ? t("annotations.headerNotes", { count: items.length })
+        : t("annotations.headerMixed", { count: items.length });
+
   return (
     <View style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
       <View
@@ -123,7 +131,7 @@ function AnnotationQueuePopover({
         }}
       >
         <Text style={{ color: colors.foreground, fontSize: baseSize, fontWeight: "600" }}>
-          {t("annotations.header", { count: items.length })}
+          {headerText}
         </Text>
         <Text style={{ color: colors.foregroundMuted, fontSize: smSize - 0.5, lineHeight: 16 }}>
           {t("annotations.autoSendHint")}
@@ -273,18 +281,31 @@ function AnnotationQueuePopover({
                     </Pressable>
                   </View>
                 </View>
-              ) : (
+              ) : decoded.comment ? (
                 <Text
                   numberOfLines={3}
                   style={{
-                    color: decoded.comment ? colors.foreground : colors.foregroundMuted,
+                    color: colors.foreground,
                     fontSize: smSize,
                     lineHeight: 18,
-                    fontStyle: decoded.comment ? "normal" : "italic",
                   }}
                 >
-                  {decoded.comment || t("annotations.noComment")}
+                  {decoded.comment}
                 </Text>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("annotations.addComment")}
+                  onPress={() => {
+                    setEditingId(item.id);
+                    setEditingText("");
+                  }}
+                  style={{ alignSelf: "flex-start", paddingVertical: 2 }}
+                >
+                  <Text style={{ color: colors.foregroundMuted, fontSize: smSize - 0.5, fontWeight: "500" }}>
+                    {t("annotations.addComment")}
+                  </Text>
+                </Pressable>
               )}
             </View>
           );
@@ -334,22 +355,32 @@ function AnnotationQueuePopover({
   );
 }
 
-export function createAnnotationPillComponent(settingsStore: SettingsStore) {
+export function createAnnotationPillComponent() {
   return function AnnotationPillItem({ agentId, openPopover }: PluginComposerPillItemProps) {
     const { t } = useTranslation(messages);
-    const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.get, settingsStore.get);
     const [composer] = useComposers({ agentId });
 
-    if ((!settings.enableAnnotations && settings.quoteInsertMode !== "pill") || !composer) return null;
+    if (!composer) return null;
 
-    const count = composer.attachments.filter((item) => item.sourceId === ANNOTATION_SOURCE_ID).length;
-    // Zero visual interference when no annotations are queued.
+    const items = composer.attachments
+      .filter((item) => item.sourceId === ANNOTATION_SOURCE_ID)
+      .map((entry) => entry.item);
+    const count = items.length;
+    // Zero visual interference when no quotes or notes are queued.
     if (count === 0) return null;
+
+    const queueKind = classifyAnnotationQueue(items);
+    const label =
+      queueKind === "quotes"
+        ? t("annotations.pillQuotes", { count })
+        : queueKind === "notes"
+          ? t("annotations.pillNotes", { count })
+          : t("annotations.pillMixed", { count });
 
     return (
       <ComposerPill
         icon="MessageSquareQuote"
-        label={t("annotations.pillLabel", { count })}
+        label={label}
         title={t("annotations.pillTitle")}
         onPress={() => openPopover(AnnotationQueuePopover)}
       />
