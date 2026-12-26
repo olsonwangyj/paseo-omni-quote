@@ -110,6 +110,119 @@ function classifyCaption(raw: string): CaptionInfo | null {
   };
 }
 
+export interface CompactQuoteLineInfo {
+  readonly sourceKind: "file" | "terminal";
+  readonly caption: string;
+  readonly filePath: string | null;
+  readonly lineStart: number | null;
+  readonly lineEnd: number | null;
+  readonly isMarkdown: boolean;
+  readonly body: string;
+}
+
+const COMPACT_MARKDOWN_RE = /^([^\s`<>|]+?\s*·\s*Markdown)\s*·\s*(.+)$/i;
+
+/**
+ * Parses a single-line compact quote body (after stripping `> `) that carries an inline
+ * file/Markdown or terminal origin separated by ` · `, e.g.:
+ * - `src/retry.ts:18-24 · export function computeBackoff(…`
+ * - `docs/guide.md · Markdown · Heading…`
+ * - `Terminal: test · FAIL tests/retry.test.ts > aborts…`
+ * - `终端：test · FAIL ...`
+ */
+export function parseCompactQuoteLine(rawAfterQuote: string): CompactQuoteLineInfo | null {
+  const trimmed = rawAfterQuote.trim();
+  if (!trimmed || trimmed.includes("\n")) return null;
+
+  const mdMatch = COMPACT_MARKDOWN_RE.exec(trimmed);
+  if (mdMatch) {
+    const classified = classifyCaption(mdMatch[1]!);
+    const body = mdMatch[2]!.trim();
+    if (classified && classified.sourceKind === "file" && body) {
+      return {
+        sourceKind: "file",
+        caption: classified.caption,
+        filePath: classified.filePath,
+        lineStart: classified.lineStart,
+        lineEnd: classified.lineEnd,
+        isMarkdown: true,
+        body,
+      };
+    }
+  }
+
+  const sepIdx = trimmed.indexOf(" · ");
+  if (sepIdx <= 0) return null;
+  const left = trimmed.slice(0, sepIdx).trim();
+  const right = trimmed.slice(sepIdx + 3).trim();
+  if (!left || !right) return null;
+
+  const classified = classifyCaption(left);
+  if (!classified) return null;
+
+  return {
+    sourceKind: classified.sourceKind,
+    caption: classified.caption,
+    filePath: classified.filePath,
+    lineStart: classified.lineStart,
+    lineEnd: classified.lineEnd,
+    isMarkdown: false,
+    body: right,
+  };
+}
+
+function buildCompactQuoteSegment(info: CompactQuoteLineInfo): QuotedSegment {
+  const inlineCode = unwrapSingleLineInlineCode(info.body);
+  const quoteText = inlineCode ?? info.body;
+  const isCode = info.sourceKind === "terminal" || !info.isMarkdown;
+  return buildSegment({
+    sourceKind: info.sourceKind,
+    quoteText,
+    isCode,
+    language: info.sourceKind === "terminal" ? "console" : null,
+    caption: info.caption,
+    filePath: info.filePath,
+    lineStart: info.lineStart,
+    lineEnd: info.lineEnd,
+    reply: null,
+  });
+}
+
+function buildSingleLineQuoteSegment(rawAfterQuote: string): QuotedSegment | null {
+  const compact = parseCompactQuoteLine(rawAfterQuote);
+  if (compact) return buildCompactQuoteSegment(compact);
+
+  const trimmed = rawAfterQuote.trim();
+  if (!trimmed) return null;
+
+  const inlineCode = unwrapSingleLineInlineCode(trimmed);
+  if (inlineCode !== null) {
+    return buildSegment({
+      sourceKind: "code",
+      quoteText: inlineCode,
+      isCode: true,
+      language: null,
+      caption: null,
+      filePath: null,
+      lineStart: null,
+      lineEnd: null,
+      reply: null,
+    });
+  }
+
+  return buildSegment({
+    sourceKind: "prose",
+    quoteText: trimmed,
+    isCode: false,
+    language: null,
+    caption: null,
+    filePath: null,
+    lineStart: null,
+    lineEnd: null,
+    reply: null,
+  });
+}
+
 interface FenceMatch {
   readonly char: "`" | "~";
   readonly length: number;
@@ -346,13 +459,62 @@ function consumeQuoteAt(
     }
   }
 
-  // 3. Standard Markdown blockquote (`> ...`)
+  // 3. Standard Markdown blockquote (`> ...`) and single-line compact quote bubbles
   if (isBlockquoteLine(first)) {
+    const firstBody = stripBlockquotePrefix(first).trim();
+
+    // 3a. Single-line compact file/terminal quote (`> src/retry.ts:18-24 · ...`, `> Terminal: test · ...`)
+    const firstCompact = parseCompactQuoteLine(firstBody);
+    if (firstCompact) {
+      return {
+        segment: buildCompactQuoteSegment(firstCompact),
+        nextLineIndex: startIndex + 1,
+      };
+    }
+
+    // 3b. Single-line ellipsized compact quote (`> The backoff helper…`) always stands alone
+    if (firstBody.endsWith("…")) {
+      const seg = buildSingleLineQuoteSegment(firstBody);
+      if (seg) {
+        return {
+          segment: seg,
+          nextLineIndex: startIndex + 1,
+        };
+      }
+    }
+
     let end = startIndex;
     while (end < lines.length && isBlockquoteLine(lines[end]!)) {
+      if (end > startIndex) {
+        const nextBody = stripBlockquotePrefix(lines[end]!).trim();
+        if (parseCompactQuoteLine(nextBody) || nextBody.endsWith("…")) {
+          break;
+        }
+      }
       end += 1;
     }
-    const stripped = lines.slice(startIndex, end).map(stripBlockquotePrefix);
+
+    // 3c. Consecutive stacked single-line quotes directly followed by a reply (`> q1\n> q2\nreply`)
+    // produced by auto-newline quoting: split each non-empty `> ...` line into its own segment.
+    const rawRun = lines.slice(startIndex, end);
+    const nextAfterRun = end < lines.length ? lines[end]! : "";
+    const followedDirectlyByReply =
+      nextAfterRun.trim() !== "" && !isBlockquoteLine(nextAfterRun) && !matchFenceOpen(nextAfterRun);
+    if (
+      rawRun.length > 1 &&
+      followedDirectlyByReply &&
+      rawRun.every((line) => /^[ \t]{0,3}>\s+\S/.test(line))
+    ) {
+      const seg = buildSingleLineQuoteSegment(firstBody);
+      if (seg) {
+        return {
+          segment: seg,
+          nextLineIndex: startIndex + 1,
+        };
+      }
+    }
+
+    const stripped = rawRun.map(stripBlockquotePrefix);
     // Trim leading/trailing empty blockquote lines
     let top = 0;
     while (top < stripped.length && stripped[top]!.trim() === "") top += 1;

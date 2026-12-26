@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildQuotedTimelineItemId,
   fnv1aHash,
+  parseCompactQuoteLine,
   parseQuotedUserMessage,
   QuotedMessageDataSchema,
 } from "../shared/quote-message";
@@ -262,6 +263,85 @@ test("parseQuotedUserMessage handles interleaved quotes inside --- batches with 
     ],
   );
   assert.equal(result.summary, "Thanks!");
+});
+
+test("parseCompactQuoteLine extracts file, markdown, and terminal origins", () => {
+  const file = parseCompactQuoteLine("src/retry.ts:18-24 · export function computeBackoff(…");
+  assert.ok(file);
+  assert.equal(file.sourceKind, "file");
+  assert.equal(file.filePath, "src/retry.ts");
+  assert.equal(file.lineStart, 18);
+  assert.equal(file.lineEnd, 24);
+  assert.equal(file.isMarkdown, false);
+  assert.equal(file.body, "export function computeBackoff(…");
+
+  const md = parseCompactQuoteLine("docs/guide.md · Markdown · Quick start section…");
+  assert.ok(md);
+  assert.equal(md.sourceKind, "file");
+  assert.equal(md.filePath, "docs/guide.md");
+  assert.equal(md.isMarkdown, true);
+  assert.equal(md.body, "Quick start section…");
+
+  const termEn = parseCompactQuoteLine("Terminal: test · FAIL tests/retry.test.ts > aborts…");
+  assert.ok(termEn);
+  assert.equal(termEn.sourceKind, "terminal");
+  assert.equal(termEn.caption, "Terminal: test");
+  assert.equal(termEn.body, "FAIL tests/retry.test.ts > aborts…");
+
+  const termZh = parseCompactQuoteLine("终端：test · FAIL tests/retry.test.ts > aborts…");
+  assert.ok(termZh);
+  assert.equal(termZh.sourceKind, "terminal");
+  assert.equal(termZh.caption, "终端：test");
+  assert.equal(termZh.body, "FAIL tests/retry.test.ts > aborts…");
+
+  assert.equal(parseCompactQuoteLine("Plain prose · with middle dot"), null);
+});
+
+test("parseQuotedUserMessage parses compact single-line file, terminal, and stacked auto-newline quotes", () => {
+  const singleFile = parseQuotedUserMessage(
+    "> src/retry.ts:18-24 · export function computeBackoff(…\nWhy does this double on attempt 0?",
+  );
+  assert.ok(singleFile);
+  assert.equal(QuotedMessageDataSchema.safeParse(singleFile).success, true);
+  assert.equal(singleFile.segments.length, 1);
+  assert.equal(singleFile.segments[0]!.sourceKind, "file");
+  assert.equal(singleFile.segments[0]!.filePath, "src/retry.ts");
+  assert.equal(singleFile.segments[0]!.lineStart, 18);
+  assert.equal(singleFile.segments[0]!.lineEnd, 24);
+  assert.equal(singleFile.segments[0]!.quoteText, "export function computeBackoff(…");
+  assert.equal(singleFile.segments[0]!.reply, "Why does this double on attempt 0?");
+
+  const stackedOrigins = parseQuotedUserMessage(
+    "> src/retry.ts:18-24 · export function computeBackoff(…\n> Terminal: test · FAIL tests/retry.test.ts > aborts…\n> 终端: build · Exit code 1\nFix all three",
+  );
+  assert.ok(stackedOrigins);
+  assert.equal(QuotedMessageDataSchema.safeParse(stackedOrigins).success, true);
+  assert.equal(stackedOrigins.segments.length, 3);
+  assert.equal(stackedOrigins.segments[0]!.sourceKind, "file");
+  assert.equal(stackedOrigins.segments[0]!.filePath, "src/retry.ts");
+  assert.equal(stackedOrigins.segments[0]!.reply, null);
+  assert.equal(stackedOrigins.segments[1]!.sourceKind, "terminal");
+  assert.equal(stackedOrigins.segments[1]!.caption, "Terminal: test");
+  assert.equal(stackedOrigins.segments[1]!.reply, null);
+  assert.equal(stackedOrigins.segments[2]!.sourceKind, "terminal");
+  assert.equal(stackedOrigins.segments[2]!.caption, "终端: build");
+  assert.equal(stackedOrigins.segments[2]!.reply, "Fix all three");
+
+  const interleavedSingleNewline = parseQuotedUserMessage("> q1\nreply1\n> q2\nreply2");
+  assert.ok(interleavedSingleNewline);
+  assert.equal(interleavedSingleNewline.segments.length, 2);
+  assert.equal(interleavedSingleNewline.segments[0]!.quoteText, "q1");
+  assert.equal(interleavedSingleNewline.segments[0]!.reply, "reply1");
+  assert.equal(interleavedSingleNewline.segments[1]!.quoteText, "q2");
+  assert.equal(interleavedSingleNewline.segments[1]!.reply, "reply2");
+
+  const stackedProseWithReply = parseQuotedUserMessage("> q1\n> q2\nreply");
+  assert.ok(stackedProseWithReply);
+  assert.equal(stackedProseWithReply.segments.length, 2);
+  assert.equal(stackedProseWithReply.segments[0]!.quoteText, "q1");
+  assert.equal(stackedProseWithReply.segments[0]!.reply, null);
+  assert.equal(stackedProseWithReply.segments[1]!.quoteText, "q2");
+  assert.equal(stackedProseWithReply.segments[1]!.reply, "reply");
 });
 
 test("buildQuotedTimelineItemId produces distinct deterministic ids", () => {

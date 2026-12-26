@@ -324,8 +324,180 @@ function HeaderRow({ children, copy }: { children: ReactNode; copy: ReactNode })
   );
 }
 
+function isCompactPillSegment(segment: QuotedSegment): boolean {
+  return (
+    segment.lineCount === 1 &&
+    !segment.collapsible &&
+    (segment.quoteText.endsWith("…") || segment.charCount <= 90)
+  );
+}
+
+/** Sleek Antigravity-style single-row rounded pill bubble for compact single-line quotes. */
+function CompactQuotePill({
+  segment,
+  index,
+  showIndex,
+  workspaceId,
+  theme,
+}: {
+  segment: QuotedSegment;
+  index: number;
+  showIndex: boolean;
+  workspaceId: string | null;
+  theme: PluginTheme;
+}) {
+  const { colors } = theme;
+  const scale = typeScale(theme);
+  const isMonoBody = segment.isCode;
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: colors.surface1,
+        borderColor: colors.border,
+        borderWidth: 1,
+        borderRadius: 8,
+        overflow: "hidden",
+      }}
+    >
+      <View style={{ width: 3, alignSelf: "stretch", backgroundColor: colors.accent }} />
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          paddingHorizontal: 8,
+          paddingVertical: 5,
+          gap: 6,
+        }}
+      >
+        {showIndex ? <IndexBadge index={index} theme={theme} /> : null}
+
+        {segment.sourceKind === "file" ? (
+          <>
+            <Icon name="FileCode2" size={12.5} color={colors.accent} />
+            <View
+              style={{
+                maxWidth: "48%",
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                borderRadius: 4,
+                backgroundColor: colors.surface0,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+              }}
+            >
+              {workspaceId && segment.filePath ? (
+                <FileOriginLink workspaceId={workspaceId} segment={segment} theme={theme} />
+              ) : (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: colors.accent,
+                    fontSize: scale.sm - 1,
+                    fontWeight: "600",
+                    fontFamily: MONO_FONT,
+                  }}
+                >
+                  {formatFileLabel(segment)}
+                </Text>
+              )}
+            </View>
+          </>
+        ) : segment.sourceKind === "terminal" ? (
+          <>
+            <Icon name="Terminal" size={12.5} color={colors.foregroundMuted} />
+            <View
+              style={{
+                maxWidth: "42%",
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                borderRadius: 4,
+                backgroundColor: colors.surface0,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: colors.foregroundMuted,
+                  fontSize: scale.sm - 1,
+                  fontWeight: "600",
+                }}
+              >
+                {segment.caption ?? "Terminal"}
+              </Text>
+            </View>
+          </>
+        ) : segment.sourceKind === "code" ? (
+          <Icon name="Code2" size={12.5} color={colors.accent} />
+        ) : (
+          <Icon name="Quote" size={11.5} color={colors.accent} />
+        )}
+
+        <Text
+          selectable
+          numberOfLines={1}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            color: colors.foregroundMuted,
+            fontSize: isMonoBody ? scale.code : scale.sm,
+            lineHeight: Math.round((isMonoBody ? scale.code : scale.sm) * 1.35),
+            fontFamily: isMonoBody ? MONO_FONT : undefined,
+          }}
+        >
+          {segment.quoteText}
+        </Text>
+
+        <CopyCornerButton text={segment.quoteText} theme={theme} />
+      </View>
+    </View>
+  );
+}
+
 /** Recessed inset Quote Card with a crisp 3px accent bar. */
 function InsetQuoteCard({
+  segment,
+  index,
+  showIndex,
+  workspaceId,
+  theme,
+}: {
+  segment: QuotedSegment;
+  index: number;
+  showIndex: boolean;
+  workspaceId: string | null;
+  theme: PluginTheme;
+}) {
+  if (isCompactPillSegment(segment)) {
+    return (
+      <CompactQuotePill
+        segment={segment}
+        index={index}
+        showIndex={showIndex}
+        workspaceId={workspaceId}
+        theme={theme}
+      />
+    );
+  }
+
+  return (
+    <ExpandedInsetQuoteCard
+      segment={segment}
+      index={index}
+      showIndex={showIndex}
+      workspaceId={workspaceId}
+      theme={theme}
+    />
+  );
+}
+
+function ExpandedInsetQuoteCard({
   segment,
   index,
   showIndex,
