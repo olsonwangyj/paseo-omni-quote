@@ -72,6 +72,94 @@ export function formatSideSelection(source: QuoteSource): string {
   return source.caption ? `${source.caption}\n${body}` : body;
 }
 
+export const DEFAULT_COMPACT_QUOTE_WIDTH = 52;
+const MIN_COMPACT_BODY_WIDTH = 20;
+
+function charDisplayWidth(codePoint: number): number {
+  if (
+    codePoint === 0 ||
+    (codePoint >= 0x0300 && codePoint <= 0x036f) ||
+    (codePoint >= 0x200b && codePoint <= 0x200f) ||
+    (codePoint >= 0xfe00 && codePoint <= 0xfe0f) ||
+    codePoint === 0xfeff
+  ) {
+    return 0;
+  }
+  if (
+    (codePoint >= 0x1100 && codePoint <= 0x115f) ||
+    (codePoint >= 0x2e80 && codePoint <= 0xa4cf && codePoint !== 0x303f) ||
+    (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
+    (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+    (codePoint >= 0xfe10 && codePoint <= 0xfe19) ||
+    (codePoint >= 0xfe30 && codePoint <= 0xfe6f) ||
+    (codePoint >= 0xff00 && codePoint <= 0xff60) ||
+    (codePoint >= 0xffe0 && codePoint <= 0xffe6) ||
+    (codePoint >= 0x1f300 && codePoint <= 0x1faff) ||
+    (codePoint >= 0x20000 && codePoint <= 0x3fffd)
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
+/** Measures visual display width where CJK/fullwidth/emoji characters count as 2 and ASCII as 1. */
+export function displayWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    width += charDisplayWidth(ch.codePointAt(0) ?? 0);
+  }
+  return width;
+}
+
+function truncateDisplayWidth(text: string, maxWidth: number): string {
+  const budget = Math.max(2, Math.floor(maxWidth));
+  if (displayWidth(text) <= budget) return text;
+  const limit = Math.max(1, budget - 1);
+  let width = 0;
+  let out = "";
+  for (const ch of text) {
+    const w = charDisplayWidth(ch.codePointAt(0) ?? 0);
+    if (width + w > limit) break;
+    out += ch;
+    width += w;
+  }
+  return `${out.trimEnd()}…`;
+}
+
+function stripOuterFence(text: string): string {
+  const match = /^(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n\1$/.exec(text);
+  return match ? match[2]! : text;
+}
+
+/**
+ * Formats a selected passage into a guaranteed single-line `> ...` compact quote with
+ * ellipsis truncation and optional inline `caption · excerpt` origin attribution.
+ */
+export function formatCompactQuote(
+  source: QuoteSource,
+  maxDisplayWidth: number = DEFAULT_COMPACT_QUOTE_WIDTH,
+): string {
+  const normalized = normalizeQuoteText(source.text);
+  const unfenced = stripOuterFence(normalized);
+  const body = unfenced
+    .split("\n")
+    .map((line) => line.replace(/^[ \t]{0,3}> ?/, ""))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const caption = source.caption?.replace(/\s+/g, " ").trim() || "";
+  if (!caption) {
+    return body ? `> ${truncateDisplayWidth(body, maxDisplayWidth)}` : "> ";
+  }
+  if (!body) {
+    return `> ${caption}`;
+  }
+  const prefix = `${caption} · `;
+  const bodyBudget = Math.max(MIN_COMPACT_BODY_WIDTH, maxDisplayWidth - displayWidth(prefix));
+  return `> ${prefix}${truncateDisplayWidth(body, bodyBudget)}`;
+}
+
 /** Converts a formatted quote back into a single-line plain preview for chips and tooltips. */
 export function quotePreview(quote: string): string {
   const lines = quote.split("\n");
@@ -88,11 +176,41 @@ export function quotePreview(quote: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/** Appends a quote (and optional follow-up phrase) onto an existing composer draft with clean spacing. */
+/**
+ * Appends a quote (and optional follow-up phrase) onto an existing composer draft with
+ * auto-newline per quote so consecutive quotes stack 1 per line and the caret lands on
+ * a fresh line right below the quote.
+ */
 export function appendQuoteToPrompt(existing: string, quote: string, followUp = ""): string {
   const head = existing.replace(/\s+$/, "");
-  const joined = head ? `${head}\n\n${quote}` : quote;
-  return `${joined}\n\n${followUp}`;
+  const joined = head ? `${head}\n${quote}` : quote;
+  return `${joined}\n${followUp}`;
+}
+
+/**
+ * Removes a single 0-based logical line from a composer prompt while cleaning up
+ * orphaned blank lines around the removal point.
+ */
+export function removePromptLine(prompt: string, lineIndex: number): string {
+  const normalized = prompt.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  if (lineIndex < 0 || lineIndex >= lines.length) return prompt;
+  lines.splice(lineIndex, 1);
+
+  if (lineIndex === 0) {
+    while (lines.length > 0 && lines[0]!.trim() === "") {
+      lines.shift();
+    }
+  } else if (
+    lineIndex < lines.length &&
+    lines[lineIndex - 1]!.trim() === "" &&
+    lines[lineIndex]!.trim() === ""
+  ) {
+    lines.splice(lineIndex, 1);
+  }
+
+  if (lines.every((line) => line.trim() === "")) return "";
+  return lines.join("\n");
 }
 
 /** Codex-style Side Chat message layout with numbered selections and request section. */

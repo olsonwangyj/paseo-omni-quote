@@ -10,7 +10,7 @@
  */
 import { Platform } from "react-native";
 import type { AnnotationOrigin } from "../shared/annotation";
-import { formatQuote, formatSideSelection, type QuoteSource } from "../shared/format";
+import { formatCompactQuote, formatQuote, formatSideSelection, type QuoteSource } from "../shared/format";
 import type { WebQuoteMember, WebQuoteRegistry } from "./web-registry";
 
 export const SIDE_CHAT_TESTID_PREFIX = "omni-quote-side-chat-";
@@ -1243,8 +1243,9 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
     const snap = current;
     const member = currentMember;
     if (!snap || !member) return;
-    const formatted = formatQuote(snap.source);
-    const pillMode = member.settings().quoteInsertMode === "pill";
+    const formatted = member.settings().compactQuotePreview
+      ? formatCompactQuote(snap.source)
+      : formatQuote(snap.source);
     hide();
     window.getSelection()?.removeAllRanges();
     const ok = await member.quote(formatted, snap.agentId, followUp, {
@@ -1253,10 +1254,6 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
     });
     if (!ok) {
       showToast(member.t("bar.noComposer"), "error", snap.anchor);
-    } else if (pillMode && snap.agentId) {
-      showToast(member.t("bar.quotedPill"), "info", snap.anchor);
-    } else if (pillMode) {
-      showToast(member.t("bar.quoted"), "info", snap.anchor);
     }
   };
 

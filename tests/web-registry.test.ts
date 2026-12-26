@@ -7,6 +7,7 @@ function makeMember(ownedAgentId: string): WebQuoteMember {
   return {
     owns: (id) => id === ownedAgentId,
     quote: async () => true,
+    removeLine: async () => true,
     annotate: async () => 1,
     openSideChat: async () => true,
     copy: async () => {},

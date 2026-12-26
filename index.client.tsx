@@ -11,7 +11,7 @@ import { ComposerPill, copyText, Icon, Modal } from "@getpaseo/plugin/client/ui"
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { annotationAttachmentSource } from "./shared/annotation";
-import { quotePreview } from "./shared/format";
+import { quotePreview, removePromptLine } from "./shared/format";
 import {
   buildQuotedTimelineItemId,
   parseQuotedUserMessage,
@@ -28,7 +28,6 @@ import { createAnnotationPillComponent } from "./client/annotation-pill";
 import { defaultFollowUps, messages } from "./client/i18n";
 import { insertFormattedQuote } from "./client/insert";
 import { createQuoteDraftStore, type QuoteDraftStore } from "./client/quote-draft-store";
-import { createQuoteDraftTrayComponent } from "./client/quote-draft-tray";
 import { OmniQuoteSheet } from "./client/quote-sheet";
 import { QuotedUserMessageCard } from "./client/quote-timeline-item";
 import {
@@ -148,16 +147,7 @@ export default function contribute(client: PluginClientContext) {
     searchPlaceholder: messages.message("annotations.sourceSearchPlaceholder"),
   });
 
-  // 2. Paired Quote-Bubble + Description Tray at bottom of chat (hidden when empty)
-  let removeQuoteDraftTray: (() => void) | null = null;
-  if (client.addChatFooterItem) {
-    removeQuoteDraftTray = client.addChatFooterItem({
-      id: "quote-draft-tray",
-      Component: createQuoteDraftTrayComponent(draftStore),
-    });
-  }
-
-  // 2b. Compact ComposerPill for queued quotes & annotations (strictly hidden when count === 0)
+  // 2. Compact ComposerPill for opt-in PR-review notes (strictly hidden when count === 0)
   const removeAnnotationPill = client.addComposerPillItem({
     id: "annotations",
     title: messages.message("annotations.pillTitle"),
@@ -245,20 +235,23 @@ export default function contribute(client: PluginClientContext) {
       owns(agentId) {
         return (agentId ? client.composers({ agentId }) : client.composers({ focused: true })).length > 0;
       },
-      async quote(formattedQuote, agentId, followUp = "", meta) {
+      async quote(formattedQuote, agentId, followUp = "") {
         const [composer] = agentId ? client.composers({ agentId }) : client.composers({ focused: true });
         if (!composer) return false;
-        if (settingsStore.get().quoteInsertMode === "pill" && agentId) {
-          draftStore.add(agentId, {
-            id: createAnnotationId(),
-            quote: formattedQuote,
-            comment: followUp.trim(),
-            preview: meta?.preview?.trim() || quotePreview(formattedQuote),
-            origin: meta?.origin ?? { kind: "chat", agentId },
-          });
-          return true;
-        }
         await insertFormattedQuote(composer, formattedQuote, followUp);
+        return true;
+      },
+      async removeLine(agentId, lineIndex) {
+        const [composer] = agentId ? client.composers({ agentId }) : client.composers({ focused: true });
+        if (!composer) return false;
+        const next = removePromptLine(composer.prompt, lineIndex);
+        if (next === composer.prompt) return false;
+        composer.setPrompt(next);
+        try {
+          await composer.focus({ selection: { start: next.length, end: next.length } });
+        } catch {
+          // Best-effort focus restoration.
+        }
         return true;
       },
       async annotate({ agentId, formattedQuote, comment, preview, origin }) {
@@ -324,8 +317,6 @@ export default function contribute(client: PluginClientContext) {
     removeSideDraftPanel();
     removeQuoteDrawerPill();
     removeAnnotationPill();
-    removeQuoteDraftTray?.();
-    removeQuoteDraftTray = null;
     removeAttachmentSource();
     removeQuoteTimelineRenderer();
     removeQuoteTimelineTransformer();
