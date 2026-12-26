@@ -2,18 +2,20 @@
 
 All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-26
 
 ### Added
-- **Paired Quote-Bubble + Description Tray (`addChatFooterItem`)**: Quoting 1 or more passages via **Quote (`Q`)**, **Note (`A`)**, or the mobile Quote Drawer now adds each passage as its own vertically stacked Quote Bubble with a direct description input right beneath it at the bottom of the chat (hidden when empty). Supports `file:line` jump-back, `⌘/Ctrl + Enter` quick send on web, **Into composer**, and one-click **Send (`N`)** (combining any extra composer prompt as a clean reply or trailing summary) that renders immediately as paired `QuotedUserMessageCard` bubbles in the timeline.
+- **Native Quote Card timeline renderer (`QuotedUserMessageCard`)**: Quoted user messages render as one cohesive right-aligned bubble with recessed inset Quote Cards (accent bar, inline Markdown, clickable `file:line` jump-back links, terminal/code headers, and smart collapse) followed by each reply.
+- **Paired Quote-Bubble + Description Tray (`addChatFooterItem`)**: Quoting 1 or more passages via **Quote (`Q`)**, **Note (`A`)**, or the mobile Quote Drawer stacks each passage as a Quote Bubble paired with a direct description input right beneath it at the bottom of the chat (hidden when empty), with `⌘/Ctrl + Enter` quick send, **Into composer**, and one-click **Send (`N`)**.
+- **Localized EN & zh-CN marketplace screenshots**: Added 6 high-DPI dark-theme showcase previews (desktop quoting & draft tray, Codex-style Side Chat split view, and mobile chat + native Quote Drawer) wired into `paseo-plugin.json` `media` and `translations["zh-CN"].media`, plus localized media validation in `scripts/check-release.mjs`.
 
 ### Changed
-- **Unified per-agent `QuoteDraftStore`**: Replaced `composer.addAttachment` calls with a per-agent reactive store powering the chat footer tray, synced summary `ComposerPill` popover (with inline description editing and **Send (`N`)**), floating bar, and mobile Quote Drawer — eliminating overlapping native attachment chips above the composer.
-- **Quote Card visuals**: Quoted messages render as one cohesive right-aligned user bubble with recessed inset Quote Cards (accent bar, inline Markdown, file / terminal / code headers, smart collapse) followed by each reply, plus hairline-separated summaries.
+- **Unified per-agent `QuoteDraftStore`**: Replaced `composer.addAttachment` calls with a per-agent reactive store powering the chat footer tray, synced summary `ComposerPill` popover, floating bar, and mobile Quote Drawer — eliminating overlapping native attachment chips above the composer.
 
 ### Fixed
-- **Multiple quoted messages per conversation**: Each transformed quoted `user_message` now carries a unique, deterministic plugin timeline id (`messageId` / `clientMessageId` / text hash), so Quote Cards no longer collide and disappear.
-- **Multi-quote parsing**: Interleaved `quote → reply → quote → reply` messages (with or without `---`), lead text before the first quote, `>text` / indented blockquotes, and `>` lines inside reply code fences are now parsed correctly.
+- **Multiple quoted messages per conversation**: Each transformed quoted `user_message` now carries a unique, deterministic plugin timeline id (`messageId` / `clientMessageId` / text hash), preventing Quote Card id collisions.
+- **Multi-quote parsing**: Interleaved `quote → reply → quote → reply` messages (with or without `---`), lead text before the first quote, `>text` / indented blockquotes, and `>` lines inside reply code fences are now parsed accurately.
+- **GitHub Actions CI on SHA-256 repositories**: Fixed `actions/checkout` compatibility with SHA-256 Git object format in `.github/workflows/ci.yml`.
 
 ## [1.0.0] - 2026-12-26
 
