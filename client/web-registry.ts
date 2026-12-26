@@ -9,8 +9,13 @@ import type { FollowUp, ResolvedOmniQuoteSettings } from "../shared/settings";
 export interface WebQuoteMember {
   /** Whether this host installation owns `agentId` (or the focused agent when `null`). */
   owns(agentId: string | null): boolean;
-  /** Inserts a formatted quote (+ optional follow-up) into the agent's composer. */
-  quote(formattedQuote: string, agentId: string | null, followUp?: string): Promise<boolean>;
+  /** Inserts a formatted quote (+ optional follow-up) into the agent's composer (or pill queue). */
+  quote(
+    formattedQuote: string,
+    agentId: string | null,
+    followUp?: string,
+    meta?: { preview?: string; origin?: AnnotationOrigin },
+  ): Promise<boolean>;
   /** Adds a PR-review annotation to the agent's composer attachment queue; returns new queue count. */
   annotate(input: {
     agentId: string | null;

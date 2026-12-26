@@ -16,6 +16,10 @@ import {
   createAnnotationItem,
 } from "./shared/annotation";
 import {
+  parseQuotedUserMessage,
+  QuotedMessageDataSchema,
+} from "./shared/quote-message";
+import {
   omniQuoteSettings,
   resolveSettings,
   usableFollowUps,
@@ -24,8 +28,9 @@ import {
 } from "./shared/settings";
 import { createAnnotationPillComponent } from "./client/annotation-pill";
 import { defaultFollowUps, messages } from "./client/i18n";
-import { insertFormattedQuote } from "./client/insert";
+import { attachQuoteAsPill, insertFormattedQuote } from "./client/insert";
 import { OmniQuoteSheet } from "./client/quote-sheet";
+import { QuotedUserMessageCard } from "./client/quote-timeline-item";
 import {
   createGeneralSettingsScreen,
   createPhrasesSettingsScreen,
@@ -101,6 +106,35 @@ export default function contribute(client: PluginClientContext) {
         readingSettings = false;
       });
   };
+
+  // 0. Native Quote Card timeline transformer & renderer for quoted user messages
+  const removeQuoteTimelineTransformer = client.addTimelineTransformer({
+    id: "quoted-user-message",
+    query: { itemType: "user_message" },
+    transform({ item }) {
+      if (!settingsStore.get().renderQuoteCards) return undefined;
+      if (item.images?.length) return undefined;
+      const data = parseQuotedUserMessage(item.text);
+      if (!data) return undefined;
+      return {
+        items: [
+          {
+            type: "plugin",
+            kind: "quoted-user-message",
+            version: 1,
+            data,
+          },
+        ],
+      };
+    },
+  });
+
+  const removeQuoteTimelineRenderer = client.addTimelineRenderer({
+    kind: "quoted-user-message",
+    version: 1,
+    schema: QuotedMessageDataSchema,
+    Component: QuotedUserMessageCard,
+  });
 
   // 1. Official attachment source for PR-review queued annotations (cross-platform)
   const removeAttachmentSource = client.addAttachmentSource(annotationAttachmentSource);
@@ -192,9 +226,19 @@ export default function contribute(client: PluginClientContext) {
       owns(agentId) {
         return (agentId ? client.composers({ agentId }) : client.composers({ focused: true })).length > 0;
       },
-      async quote(formattedQuote, agentId, followUp = "") {
+      async quote(formattedQuote, agentId, followUp = "", meta) {
         const [composer] = agentId ? client.composers({ agentId }) : client.composers({ focused: true });
         if (!composer) return false;
+        if (settingsStore.get().quoteInsertMode === "pill") {
+          await attachQuoteAsPill(composer, {
+            id: createAnnotationId(),
+            formattedQuote,
+            preview: meta?.preview,
+            origin: meta?.origin,
+            followUp,
+          });
+          return true;
+        }
         await insertFormattedQuote(composer, formattedQuote, followUp);
         return true;
       },
@@ -260,6 +304,8 @@ export default function contribute(client: PluginClientContext) {
     removeQuoteDrawerPill();
     removeAnnotationPill();
     removeAttachmentSource();
+    removeQuoteTimelineRenderer();
+    removeQuoteTimelineTransformer();
   };
 }
 

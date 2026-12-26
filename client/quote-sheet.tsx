@@ -36,7 +36,7 @@ import {
   type QuoteBlock,
 } from "./blocks";
 import { defaultFollowUps, messages } from "./i18n";
-import { insertFormattedQuote } from "./insert";
+import { attachQuoteAsPill, insertFormattedQuote } from "./insert";
 import {
   buildOutlineEntry,
   collectReplies,
@@ -493,8 +493,21 @@ function OmniQuoteSheetBody({
       toast.show(t("sheet.noComposer"), { variant: "error" });
       return;
     }
+    const formatted = toBlockquote(activeText);
+    const pillMode = settings.quoteInsertMode === "pill";
     close();
-    await insertFormattedQuote(composer, toBlockquote(activeText), followUp);
+    if (pillMode) {
+      await attachQuoteAsPill(composer, {
+        id: createId(),
+        formattedQuote: formatted,
+        preview: activeText.replace(/\s+/g, " ").trim(),
+        origin: { kind: "chat", agentId },
+        followUp,
+      });
+      toast.show(t("bar.quotedPill"), { variant: "success" });
+      return;
+    }
+    await insertFormattedQuote(composer, formatted, followUp);
   };
 
   const doQueueNote = () => {

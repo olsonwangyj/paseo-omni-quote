@@ -340,7 +340,7 @@ export function createAnnotationPillComponent(settingsStore: SettingsStore) {
     const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.get, settingsStore.get);
     const [composer] = useComposers({ agentId });
 
-    if (!settings.enableAnnotations || !composer) return null;
+    if ((!settings.enableAnnotations && settings.quoteInsertMode !== "pill") || !composer) return null;
 
     const count = composer.attachments.filter((item) => item.sourceId === ANNOTATION_SOURCE_ID).length;
     // Zero visual interference when no annotations are queued.
