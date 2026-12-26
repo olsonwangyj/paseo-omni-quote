@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildQuotedTimelineItemId,
+  fnv1aHash,
   parseQuotedUserMessage,
   QuotedMessageDataSchema,
 } from "../shared/quote-message";
@@ -11,13 +13,29 @@ test("parseQuotedUserMessage returns null for ordinary messages", () => {
   assert.equal(parseQuotedUserMessage("Hello, can you help me refactor this?"), null);
   assert.equal(parseQuotedUserMessage(">= 10 items should be handled"), null);
   assert.equal(parseQuotedUserMessage("```ts\nconst x = 1;\n```\n\nWhat does this do?"), null);
-  assert.equal(parseQuotedUserMessage("Some intro\n\n> quoted later\n\nmore text"), null);
+  assert.equal(parseQuotedUserMessage("a > b\nx >= y\n>= 3 retries"), null);
+  assert.equal(
+    parseQuotedUserMessage("Look at this:\n\n```md\n> not a real quote\n```\n\nThoughts?"),
+    null,
+  );
+  assert.equal(parseQuotedUserMessage("    > indented code, not a quote"), null);
+});
+
+test("parseQuotedUserMessage keeps lead text before a quote", () => {
+  const result = parseQuotedUserMessage("Some intro\n\n> quoted later\n\nmore text");
+  assert.ok(result);
+  assert.equal(QuotedMessageDataSchema.safeParse(result).success, true);
+  assert.equal(result.leadText, "Some intro");
+  assert.equal(result.segments.length, 1);
+  assert.equal(result.segments[0]!.quoteText, "quoted later");
+  assert.equal(result.segments[0]!.reply, "more text");
 });
 
 test("parseQuotedUserMessage parses single prose blockquote with reply", () => {
   const result = parseQuotedUserMessage("> line 1\n> line 2\n\nCan you explain this?");
   assert.ok(result);
   assert.equal(QuotedMessageDataSchema.safeParse(result).success, true);
+  assert.equal(result.leadText, null);
   assert.equal(result.summary, null);
   assert.equal(result.segments.length, 1);
 
@@ -155,4 +173,121 @@ test("parseQuotedUserMessage computes collapse metadata for long multi-line and 
   assert.ok(resShort);
   assert.equal(resShort.segments[0]!.lineCount, 3);
   assert.equal(resShort.segments[0]!.collapsible, false);
+});
+
+
+test("parseQuotedUserMessage parses interleaved quote/reply sequences without --- separators", () => {
+  const result = parseQuotedUserMessage("> q1\n\nr1\n\n> q2\n\nr2");
+  assert.ok(result);
+  assert.equal(QuotedMessageDataSchema.safeParse(result).success, true);
+  assert.equal(result.leadText, null);
+  assert.equal(result.summary, null);
+  assert.equal(result.segments.length, 2);
+  assert.equal(result.segments[0]!.quoteText, "q1");
+  assert.equal(result.segments[0]!.reply, "r1");
+  assert.equal(result.segments[1]!.quoteText, "q2");
+  assert.equal(result.segments[1]!.reply, "r2");
+
+  const three = parseQuotedUserMessage(
+    "> first\n> still first\n\nreply A line 1\nreply A line 2\n\n> second\n> third? no, second\n\n> third\n\nreply C",
+  );
+  assert.ok(three);
+  assert.equal(three.segments.length, 3);
+  assert.equal(three.segments[0]!.quoteText, "first\nstill first");
+  assert.equal(three.segments[0]!.reply, "reply A line 1\nreply A line 2");
+  assert.equal(three.segments[1]!.reply, null);
+  assert.equal(three.segments[2]!.quoteText, "third");
+  assert.equal(three.segments[2]!.reply, "reply C");
+});
+
+test("parseQuotedUserMessage supports lead text followed by multiple quotes", () => {
+  const raw = "帮我看下这两处：\n\n> quote 1\n\nreply 1\n\n> quote 2\n\nreply 2";
+  const result = parseQuotedUserMessage(raw);
+  assert.ok(result);
+  assert.equal(QuotedMessageDataSchema.safeParse(result).success, true);
+  assert.equal(result.leadText, "帮我看下这两处：");
+  assert.equal(result.segments.length, 2);
+  assert.equal(result.segments[0]!.quoteText, "quote 1");
+  assert.equal(result.segments[0]!.reply, "reply 1");
+  assert.equal(result.segments[1]!.quoteText, "quote 2");
+  assert.equal(result.segments[1]!.reply, "reply 2");
+});
+
+test("parseQuotedUserMessage accepts >text without a space and indented blockquotes", () => {
+  const noSpace = parseQuotedUserMessage(">text without space\n>second line\n\nok?");
+  assert.ok(noSpace);
+  assert.equal(noSpace.segments.length, 1);
+  assert.equal(noSpace.segments[0]!.quoteText, "text without space\nsecond line");
+  assert.equal(noSpace.segments[0]!.reply, "ok?");
+
+  const indented = parseQuotedUserMessage("  > indented quote\n  >\n  > more\n\nreply");
+  assert.ok(indented);
+  assert.equal(indented.segments[0]!.quoteText, "indented quote\n\nmore");
+  assert.equal(indented.segments[0]!.reply, "reply");
+
+  const captioned = parseQuotedUserMessage(">src/app.ts:3\n```ts\nlet a = 1;\n```\n\nWhy let?");
+  assert.ok(captioned);
+  assert.equal(captioned.segments[0]!.sourceKind, "file");
+  assert.equal(captioned.segments[0]!.filePath, "src/app.ts");
+  assert.equal(captioned.segments[0]!.lineStart, 3);
+});
+
+test("parseQuotedUserMessage never treats > lines inside reply code fences as quotes", () => {
+  const raw = "> q1\n\nTry this:\n\n```md\n> inside fence\n```\n\n> q2\n\nr2";
+  const result = parseQuotedUserMessage(raw);
+  assert.ok(result);
+  assert.equal(result.segments.length, 2);
+  assert.equal(result.segments[0]!.quoteText, "q1");
+  assert.equal(result.segments[0]!.reply, "Try this:\n\n```md\n> inside fence\n```");
+  assert.equal(result.segments[1]!.quoteText, "q2");
+  assert.equal(result.segments[1]!.reply, "r2");
+});
+
+test("parseQuotedUserMessage handles interleaved quotes inside --- batches with lead and summary", () => {
+  const raw = [
+    "Review notes:\n\n> a1\n\nfix a1\n\n> a2\n\nfix a2",
+    "> b1\n\nfix b1",
+    "Thanks!",
+  ].join("\n\n---\n\n");
+  const result = parseQuotedUserMessage(raw);
+  assert.ok(result);
+  assert.equal(QuotedMessageDataSchema.safeParse(result).success, true);
+  assert.equal(result.leadText, "Review notes:");
+  assert.deepEqual(
+    result.segments.map((s) => [s.quoteText, s.reply]),
+    [
+      ["a1", "fix a1"],
+      ["a2", "fix a2"],
+      ["b1", "fix b1"],
+    ],
+  );
+  assert.equal(result.summary, "Thanks!");
+});
+
+test("buildQuotedTimelineItemId produces distinct deterministic ids", () => {
+  const byMessageId = buildQuotedTimelineItemId({ text: "> same", messageId: "m-1" });
+  assert.equal(byMessageId, "quoted-m-1");
+  assert.equal(buildQuotedTimelineItemId({ text: "> same", messageId: "m-1" }), byMessageId);
+  assert.notEqual(buildQuotedTimelineItemId({ text: "> same", messageId: "m-2" }), byMessageId);
+
+  const byClientId = buildQuotedTimelineItemId({ text: "> same", clientMessageId: "c-1" });
+  assert.equal(byClientId, "quoted-c-1");
+  assert.equal(
+    buildQuotedTimelineItemId({ text: "> same", messageId: "m-9", clientMessageId: "c-1" }),
+    "quoted-m-9",
+  );
+
+  const texts = ["> q1\n\nr1", "> q2\n\nr2", "> q1\n\nr2", "> q1", "> q1 ", "> 引用\n\n回复"];
+  const ids = texts.map((text) => buildQuotedTimelineItemId({ text }));
+  assert.equal(new Set(ids).size, texts.length);
+  for (const id of ids) {
+    assert.match(id, /^quoted-h[0-9a-z]+-[0-9a-z]+$/);
+    assert.equal(id.includes("undefined"), false);
+  }
+  assert.deepEqual(
+    texts.map((text) => buildQuotedTimelineItemId({ text })),
+    ids,
+  );
+  assert.equal(fnv1aHash("hello"), fnv1aHash("hello"));
+  assert.notEqual(fnv1aHash("hello"), fnv1aHash("hellp"));
 });
