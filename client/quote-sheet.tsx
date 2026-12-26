@@ -23,7 +23,6 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
-import { ANNOTATION_SOURCE_ID, createAnnotationItem } from "../shared/annotation";
 import { usableFollowUps } from "../shared/settings";
 import {
   blockBody,
@@ -36,7 +35,8 @@ import {
   type QuoteBlock,
 } from "./blocks";
 import { defaultFollowUps, messages } from "./i18n";
-import { attachQuoteAsPill, insertFormattedQuote } from "./insert";
+import { insertFormattedQuote } from "./insert";
+import type { QuoteDraftStore } from "./quote-draft-store";
 import {
   buildOutlineEntry,
   collectReplies,
@@ -176,6 +176,7 @@ export interface OmniQuoteSheetProps
   client: PluginClientContext;
   settingsStore: SettingsStore;
   sideChatRegistry: SideChatRegistry;
+  draftStore: QuoteDraftStore;
 }
 
 export function OmniQuoteSheet(props: OmniQuoteSheetProps) {
@@ -209,6 +210,7 @@ function OmniQuoteSheetBody({
   client,
   settingsStore,
   sideChatRegistry,
+  draftStore,
 }: OmniQuoteSheetProps & { agentId: string }) {
   const cacheKey = `${host.id}:${agentId}`;
   const paseo = usePaseo();
@@ -489,43 +491,37 @@ function OmniQuoteSheetBody({
 
   const doInsert = async (followUp = "") => {
     if (!hasSelection) return;
+    const formatted = toBlockquote(activeText);
+    const pillMode = settings.quoteInsertMode === "pill";
+    if (pillMode) {
+      draftStore.add(agentId, {
+        id: createId(),
+        quote: formatted,
+        comment: followUp.trim(),
+        preview: activeText.replace(/\s+/g, " ").trim(),
+        origin: { kind: "chat", agentId },
+      });
+      close();
+      toast.show(t("bar.quotedPill"), { variant: "success" });
+      return;
+    }
     if (!composer) {
       toast.show(t("sheet.noComposer"), { variant: "error" });
       return;
     }
-    const formatted = toBlockquote(activeText);
-    const pillMode = settings.quoteInsertMode === "pill";
     close();
-    if (pillMode) {
-      await attachQuoteAsPill(composer, {
-        id: createId(),
-        formattedQuote: formatted,
-        preview: activeText.replace(/\s+/g, " ").trim(),
-        origin: { kind: "chat", agentId },
-        followUp,
-      });
-      toast.show(t("bar.quotedPill"), { variant: "success" });
-      return;
-    }
     await insertFormattedQuote(composer, formatted, followUp);
   };
 
   const doQueueNote = () => {
     if (!hasSelection) return;
-    if (!composer) {
-      toast.show(t("sheet.noComposer"), { variant: "error" });
-      return;
-    }
-    const item = createAnnotationItem({
+    const count = draftStore.add(agentId, {
       id: createId(),
       quote: toBlockquote(activeText),
       comment: noteText.trim(),
       preview: activeText.replace(/\s+/g, " ").trim(),
       origin: { kind: "chat", agentId },
     });
-    composer.addAttachment({ sourceId: ANNOTATION_SOURCE_ID, item });
-    const count =
-      composer.attachments.filter((entry) => entry.sourceId === ANNOTATION_SOURCE_ID).length + 1;
     toast.show(t("bar.annotated", { count }), { variant: "success" });
     setNoteText("");
     setSubPanel("none");
