@@ -10,6 +10,9 @@ export type FollowUp = z.infer<typeof FollowUpSchema>;
 export const DesktopSheetEntrySchema = z.enum(["none", "header", "pill"]);
 export type DesktopSheetEntry = z.infer<typeof DesktopSheetEntrySchema>;
 
+export const QuoteInsertModeSchema = z.enum(["inline", "pill"]);
+export type QuoteInsertMode = z.infer<typeof QuoteInsertModeSchema>;
+
 export const ContextBudgetSchema = z.enum(["20000", "60000", "100000"]);
 export type ContextBudgetOption = z.infer<typeof ContextBudgetSchema>;
 
@@ -60,6 +63,8 @@ export const omniQuoteSettings = defineSettings({
     enableFileSource: z.boolean().default(true),
     showPhrasesInline: z.boolean().default(false),
     desktopSheetEntry: DesktopSheetEntrySchema.default("none"),
+    renderQuoteCards: z.boolean().default(true),
+    quoteInsertMode: QuoteInsertModeSchema.default("inline"),
     followUps: z.array(FollowUpSchema).max(MAX_FOLLOW_UPS).optional(),
     sideChat: SideChatConfigSchema.optional(),
     shortcuts: ShortcutsSchema.optional(),
@@ -75,6 +80,8 @@ export interface ResolvedOmniQuoteSettings {
   readonly enableFileSource: boolean;
   readonly showPhrasesInline: boolean;
   readonly desktopSheetEntry: DesktopSheetEntry;
+  readonly renderQuoteCards: boolean;
+  readonly quoteInsertMode: QuoteInsertMode;
   readonly followUps: readonly FollowUp[] | null;
   readonly sideChat: SideChatConfig;
   readonly shortcuts: ShortcutsConfig;
@@ -116,6 +123,8 @@ export function resolveSettings(raw?: Partial<OmniQuoteSettingsValues>): Resolve
     enableFileSource: raw?.enableFileSource ?? true,
     showPhrasesInline: raw?.showPhrasesInline ?? false,
     desktopSheetEntry: raw?.desktopSheetEntry ?? "none",
+    renderQuoteCards: raw?.renderQuoteCards ?? true,
+    quoteInsertMode: raw?.quoteInsertMode ?? "inline",
     followUps: raw?.followUps ?? null,
     sideChat: resolveSideChatConfig(raw?.sideChat),
     shortcuts: resolveShortcuts(raw?.shortcuts),
