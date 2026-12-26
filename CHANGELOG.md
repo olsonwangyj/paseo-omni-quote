@@ -2,6 +2,19 @@
 
 All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Antigravity-style inline composer quote bubble overlay (`client/web.ts`)**: Desktop and web chat composer `<textarea>` quote lines (`> ...`) now render via a non-invasive Shadow DOM overlay as sleek rounded inline pills with source icons (`FileCode2`, `Terminal`, `Quote`), origin chips, single-line ellipsis truncation, one-click `×` removal, caret-aware native editing, and modal/popover occlusion guards.
+- **Compact single-line truncated quote formatter (`formatCompactQuote`)**: Collapses quoted passages into a guaranteed single-line `> ...` quote truncated by display width (CJK wide = 2, ASCII = 1) with `…` while preserving inline `file:line` and `Terminal: name` origins.
+- **Compact timeline quote pills (`QuotedUserMessageCard`)**: Single-line compact quotes in sent messages now render as sleek single-row pill bubbles with clickable `file:line` jump-back links and terminal tags, while longer multi-line quotes retain smart collapse/expand.
+- **Settings toggle (`compactQuotePreview`)**: Added a bilingual **Compact quote preview (with …)** toggle in General & Appearance (enabled by default; preserves backward compatibility with saved `quoteInsertMode` settings).
+- **Agent & release automation guides (`AGENTS.md`, `CLAUDE.md`)**: Documented cross-platform DOM isolation rules, verification commands, SHA-256 Git release steps, and mandatory `getpaseo/plugins` registry update automation.
+
+### Changed
+- **Direct-to-composer quoting with auto-newline**: Clicking **Quote (`Q`)**, triggering `1–9` quick phrases, or quoting from the Mobile Quote Drawer always inserts directly into Paseo's native composer with a trailing newline (`appendQuoteToPrompt`) so consecutive quotes stack 1 per line and the cursor lands on a fresh line.
+- **Opt-in PR-review annotation queue**: Removed the `QuoteDraftTray` footer panel (`addChatFooterItem`); **Note (`A`)** remains cleanly available via the compact `ComposerPill` popover (hidden when empty).
+
 ## [1.1.0] - 2026-12-26
 
 ### Added

@@ -4,21 +4,20 @@ An All-in-One quoting plugin for [Paseo](https://paseo.sh) across desktop, web, 
 
 ## Features
 
-1. **Restrained Single-Row Desktop / Web Floating Selection Bar**
+1. **Restrained Single-Row Desktop / Web Floating Selection Bar & Inline Composer Quote Bubbles**
    - Default single row with 4 core actions: **Quote (`Q`)**, **Note (`A`)**, **Side (`S`)**, and **Copy**.
-   - **Paired Quote Cards by default**: **Quote (`Q`)** adds a dedicated Quote Bubble + Description card below the chat (`addChatFooterItem`) so multiple quotes never pile up or overlap above the composer (inline Markdown insertion remains selectable in Settings).
+   - **Direct Antigravity-style inline quote bubbles (zero popup tray)**: **Quote (`Q`)** (and `1–9` quick phrases) always inserts directly into Paseo's native composer as a compact single-line ellipsized quote (`> src/retry.ts:18-24 · export function computeBackoff(…`) with an automatic trailing newline so consecutive quotes stack 1 per line and the cursor immediately lands on a fresh line for your reply (full Markdown insertion remains toggleable in Settings).
+   - **Caret-aware Shadow DOM inline pill overlay (Desktop / Web)**: Quote lines inside Paseo's chat composer render as sleek rounded inline pills with source icons (`FileCode2` / `Terminal` / `Quote`), origin chips, single-line ellipsis, and a one-click `×` remove button — automatically revealing native raw text when your caret or selection moves onto that line, and hiding instantly if a Paseo modal or popover opens above the composer.
    - **Multi-surface extraction**:
-     - **Chat messages**: lossless Markdown serialization via Paseo's copy handler, preserving code fences with language tags, inline code, tables, lists, and indentation.
-     - **Terminal output (`.xterm`)**: auto-detects terminal tab title and wraps output in a `console` fenced code block.
-     - **File & Markdown panels**: attaches file path, inferred language tag, and CodeMirror line numbers (`path:start-end`), with multi-pane target chat resolution.
+     - **Chat messages**: lossless Markdown serialization via Paseo's copy handler, or compact single-line ellipsized preview by default.
+     - **Terminal output (`.xterm`)**: auto-detects terminal tab title (`Terminal: name` / `终端：name`) and preserves it inline on the quote bubble (or as a `console` fenced block when full Markdown mode is enabled).
+     - **File & Markdown panels**: attaches file path and CodeMirror line numbers (`path:start-end`), with multi-pane target chat resolution and clickable jump-back in sent chat bubbles.
    - **Zero-clutter `1–9` quick follow-up phrases**: triggerable by pressing `1–9` anytime the bar is visible (and no input is focused) without expanding the bar; expandable on demand via the compact lightning icon (`⚡`), or optionally shown inline via Settings.
    - **Multi-host deduplication**: shares one window-wide floating bar across connected hosts and routes every action to the owning host.
 
-2. **Paired Quote-Bubble + Description Tray & PR-Review Queue**
-   - Highlight multiple passages across chats, files, or terminals using `Q` (**Quote**) or `A` (**Note**).
-   - Each quoted passage appears in a clean vertical tray at the bottom of the chat (`addChatFooterItem`) as its own Quote Bubble with a direct description input right beneath it — zero horizontal chip overlap.
-   - Press **Send (`N`)** (or `⌘/Ctrl + Enter` on desktop/web) to send all pairs (plus any extra text in the main composer) as structured Markdown that immediately renders as a paired `QuotedUserMessageCard` in the chat dialog, or click **Into composer** to paste into the input box.
-   - Completely hidden when empty; also shows a single synced count `ComposerPill` above the composer when items are queued (handy when scrolled up in a long chat) with inline description editing, file:line jump-back, **Merge into composer**, **Clear**, and **Send (`N`)**.
+2. **Sent Timeline Quote Pills & Opt-In PR-Review Annotation Queue**
+   - Sent messages containing quotes render via `QuotedUserMessageCard`: compact single-line quotes appear as sleek rounded single-row pill bubbles with accent bar, clickable `file:line` jump-back links, terminal tags, and copy button, while longer multi-line quotes retain smart collapse/expand.
+   - **Note (`A`)** remains opt-in for PR-review style multi-passage notes, managed via a single compact `ComposerPill` popover above the composer (completely hidden when empty) with inline comment editing, source file jump-back, **Merge into composer**, **Clear**, and **Send (`N`)**.
 
 3. **Codex-Style Side Chat Draft & Reuse**
    - Pressing `S` (**Side**) opens a right-hand draft panel in the Explorer without immediately creating an agent.
@@ -40,7 +39,7 @@ Active only while the floating bar is visible and focus is not inside an editabl
 
 | Key | Action |
 | --- | --- |
-| `Q` | Add selection as a paired quote card + description input below chat (or insert inline Markdown via Settings) |
+| `Q` | Insert a compact truncated inline quote bubble directly into the composer with auto-newline (full Markdown toggleable in Settings) |
 | `A` | Open inline review note card and add to annotation queue |
 | `S` | Queue selection into right-hand Side Chat draft panel |
 | `1`–`9` | Quote selection immediately followed by quick phrase 1–9 |
