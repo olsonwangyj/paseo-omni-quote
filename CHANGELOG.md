@@ -4,6 +4,8 @@ All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-27
+
 ### Added
 - **Antigravity-style inline composer quote bubble overlay (`client/web.ts`)**: Desktop and web chat composer `<textarea>` quote lines (`> ...`) now render via a non-invasive Shadow DOM overlay as sleek rounded inline pills with source icons (`FileCode2`, `Terminal`, `Quote`), origin chips, single-line ellipsis truncation, one-click `×` removal, caret-aware native editing, and modal/popover occlusion guards.
 - **Compact single-line truncated quote formatter (`formatCompactQuote`)**: Collapses quoted passages into a guaranteed single-line `> ...` quote truncated by display width (CJK wide = 2, ASCII = 1) with `…` while preserving inline `file:line` and `Terminal: name` origins.
@@ -14,6 +16,7 @@ All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 ### Changed
 - **Direct-to-composer quoting with auto-newline**: Clicking **Quote (`Q`)**, triggering `1–9` quick phrases, or quoting from the Mobile Quote Drawer always inserts directly into Paseo's native composer with a trailing newline (`appendQuoteToPrompt`) so consecutive quotes stack 1 per line and the cursor lands on a fresh line.
 - **Opt-in PR-review annotation queue**: Removed the `QuoteDraftTray` footer panel (`addChatFooterItem`); **Note (`A`)** remains cleanly available via the compact `ComposerPill` popover (hidden when empty).
+- **Updated desktop showcase screenshots (`preview-desktop-en.png`, `preview-desktop-zh-CN.png`)**: Refreshed both localized `2560×1600` desktop previews to highlight compact single-row timeline quote pills and Antigravity-style inline composer quote bubbles inside Paseo's native composer.
 
 ## [1.1.0] - 2026-12-26
 
