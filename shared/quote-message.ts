@@ -1,6 +1,6 @@
 /**
- * Shared parser and Zod schema for detecting and structuring quoted user messages
- * in the Paseo timeline. Pure TypeScript + Zod; zero DOM or React Native imports.
+ * Shared parser, Zod schema, and timeline identity helper for detecting and structuring
+ * quoted user messages in the Paseo timeline. Pure TypeScript + Zod; zero DOM or React Native imports.
  */
 import { z } from "zod";
 
@@ -38,6 +38,8 @@ export const QuotedSegmentSchema = z.object({
 export type QuotedSegment = z.infer<typeof QuotedSegmentSchema>;
 
 export const QuotedMessageDataSchema = z.object({
+  /** Optional free text written before the first quote block. */
+  leadText: z.string().nullable(),
   segments: z.array(QuotedSegmentSchema).min(1),
   /** Optional trailing summary message in a multi-quote review batch. */
   summary: z.string().nullable(),
@@ -115,7 +117,7 @@ interface FenceMatch {
 }
 
 function matchFenceOpen(line: string): FenceMatch | null {
-  const match = /^(`{3,}|~{3,})([^\n]*)$/.exec(line);
+  const match = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/.exec(line);
   if (!match) return null;
   const ticks = match[1]!;
   const info = match[2]!.trim();
@@ -130,7 +132,7 @@ function matchFenceOpen(line: string): FenceMatch | null {
 }
 
 function isFenceClose(line: string, open: FenceMatch): boolean {
-  const trimmed = line.trimEnd();
+  const trimmed = line.trim();
   if (trimmed.length < open.length) return false;
   for (let i = 0; i < trimmed.length; i += 1) {
     if (trimmed[i] !== open.char) return false;
@@ -172,7 +174,13 @@ function splitByRuleOutsideFences(text: string): string[] {
     chunks[chunks.length - 1]!.push(line);
   }
 
-  return chunks.map((chunk) => chunk.join("\n").trim()).filter(Boolean);
+  return chunks.map((chunk) => trimBlankLines(chunk.join("\n"))).filter(Boolean);
+}
+
+/** Removes surrounding blank lines while preserving the first line's indentation. */
+function trimBlankLines(text: string): string {
+  const stripped = text.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  return stripped.trim() ? stripped : "";
 }
 
 /** Unwraps a single-line inline code span formatted by `formatQuote`, e.g. `` `const x = 1;` ``. */
@@ -215,14 +223,23 @@ function buildSegment(input: {
   };
 }
 
+/**
+ * Matches Markdown blockquote lines: `> text`, `>text`, a bare `>`, and lines indented by up
+ * to 3 spaces (`  > text`). Comparison operators such as `>= 10` are intentionally excluded.
+ */
+const BLOCKQUOTE_LINE_RE = /^[ \t]{0,3}>(?!=)/;
+const BLOCKQUOTE_PREFIX_RE = /^[ \t]{0,3}> ?/;
+
 function isBlockquoteLine(line: string): boolean {
-  return line === ">" || line.startsWith("> ");
+  return BLOCKQUOTE_LINE_RE.test(line);
 }
 
 function stripBlockquotePrefix(line: string): string {
-  if (line.startsWith("> ")) return line.slice(2);
-  if (line === ">") return "";
-  return line;
+  return line.replace(BLOCKQUOTE_PREFIX_RE, "");
+}
+
+function isEmptyBlockquoteLine(line: string): boolean {
+  return isBlockquoteLine(line) && stripBlockquotePrefix(line).trim() === "";
 }
 
 interface ConsumedQuote {
@@ -243,10 +260,10 @@ function consumeQuoteAt(
   if (first === undefined) return null;
 
   // 1. Captioned fenced code block: `> caption\n```lang\n...\n```` (optional `>` line between, never across a blank line)
-  if (first.startsWith("> ")) {
-    const captionRaw = first.slice(2).trim();
+  if (isBlockquoteLine(first)) {
+    const captionRaw = stripBlockquotePrefix(first).trim();
     let fenceIdx = startIndex + 1;
-    if (fenceIdx < lines.length && lines[fenceIdx] === ">") {
+    if (fenceIdx < lines.length && isEmptyBlockquoteLine(lines[fenceIdx]!)) {
       fenceIdx += 1;
     }
     if (captionRaw && fenceIdx < lines.length) {
@@ -412,46 +429,91 @@ function consumeQuoteAt(
   return null;
 }
 
-/**
- * Parses one `---`-delimited chunk into one or more sequential quote segments
- * (supporting back-to-back inline quotes followed by a user reply).
- */
-function parseChunk(chunk: string, allowPlainFence: boolean): QuotedSegment[] | null {
-  const lines = chunk.split("\n");
-  const segments: QuotedSegment[] = [];
-  let cursor = 0;
+function joinParagraphs(existing: string | null, next: string): string {
+  return existing ? `${existing}\n\n${next}` : next;
+}
 
-  while (cursor < lines.length) {
-    while (cursor < lines.length && lines[cursor]!.trim() === "") cursor += 1;
-    if (cursor >= lines.length) break;
-
-    // Once we already consumed at least one blockquote in this chunk,
-    // a subsequent plain fenced code block is accompanied by a blockquote and allowed.
-    const consumed = consumeQuoteAt(lines, cursor, allowPlainFence || segments.length > 0);
-    if (!consumed) {
-      if (segments.length === 0) return null;
-      const reply = lines.slice(cursor).join("\n").trim();
-      if (reply) {
-        const last = segments[segments.length - 1]!;
-        segments[segments.length - 1] = { ...last, reply };
-      }
-      break;
-    }
-
-    segments.push(consumed.segment);
-    cursor = consumed.nextLineIndex;
-  }
-
-  return segments.length > 0 ? segments : null;
+interface ParsedChunk {
+  /** Free text before the first quote of this chunk (null if none). */
+  readonly lead: string | null;
+  readonly segments: QuotedSegment[];
 }
 
 /**
- * Parses a user chat message into structured quote segments if it starts with
- * a Markdown quote (`> `) or captioned quote block (or is a `---`-delimited review batch).
- * Returns `null` for ordinary user messages so they remain 100% untouched.
+ * Scans one `---`-delimited chunk line by line, producing an interleaved
+ * `lead? -> quote -> reply? -> quote -> reply? ...` sequence. Text between quotes is
+ * attached as the reply of the preceding quote. Lines inside fenced code blocks that
+ * belong to reply/lead text are never treated as blockquotes.
+ */
+function parseChunk(chunk: string, allowLeadingPlainFence: boolean): ParsedChunk {
+  const lines = chunk.split("\n");
+  const segments: QuotedSegment[] = [];
+  let lead: string | null = null;
+  let textBuffer: string[] = [];
+  let activeFence: FenceMatch | null = null;
+  let canPlainFence = allowLeadingPlainFence;
+  let cursor = 0;
+
+  const hasPendingText = () => textBuffer.some((line) => line.trim() !== "");
+
+  const flushText = () => {
+    const text = textBuffer.join("\n").trim();
+    textBuffer = [];
+    if (!text) return;
+    if (segments.length === 0) {
+      lead = joinParagraphs(lead, text);
+      return;
+    }
+    const last = segments[segments.length - 1]!;
+    segments[segments.length - 1] = { ...last, reply: joinParagraphs(last.reply, text) };
+  };
+
+  while (cursor < lines.length) {
+    const line = lines[cursor]!;
+
+    if (activeFence) {
+      textBuffer.push(line);
+      if (isFenceClose(line, activeFence)) activeFence = null;
+      cursor += 1;
+      continue;
+    }
+
+    if (line.trim() === "") {
+      textBuffer.push(line);
+      cursor += 1;
+      continue;
+    }
+
+    // A plain (uncaptioned) fenced code block only counts as a quote when it directly
+    // follows another quote (or opens a `---` review chunk), never inside reply prose.
+    const consumed = consumeQuoteAt(lines, cursor, canPlainFence && !hasPendingText());
+    if (consumed) {
+      flushText();
+      segments.push(consumed.segment);
+      cursor = consumed.nextLineIndex;
+      canPlainFence = true;
+      continue;
+    }
+
+    const fenceOpen = matchFenceOpen(line);
+    if (fenceOpen) activeFence = fenceOpen;
+    textBuffer.push(line);
+    cursor += 1;
+  }
+
+  flushText();
+  return { lead, segments };
+}
+
+/**
+ * Parses a user chat message into structured quote segments when it contains at least
+ * one Markdown quote (`> `, `>text`) or captioned quote block. Supports optional lead text,
+ * arbitrarily interleaved quote/reply sequences, and `---`-delimited review batches with a
+ * trailing summary. Returns `null` for ordinary user messages so they remain 100% untouched.
  */
 export function parseQuotedUserMessage(text: string): QuotedMessageData | null {
-  const normalized = text.replace(/\r\n?/g, "\n").trim();
+  // Strip only surrounding blank lines so first-line indentation (e.g. 4-space code) is preserved.
+  const normalized = trimBlankLines(text.replace(/\r\n?/g, "\n"));
   if (!normalized) return null;
 
   const chunks = splitByRuleOutsideFences(normalized);
@@ -459,30 +521,68 @@ export function parseQuotedUserMessage(text: string): QuotedMessageData | null {
 
   const hasSeparator = chunks.length > 1;
   const allSegments: QuotedSegment[] = [];
+  let leadText: string | null = null;
   let summary: string | null = null;
+
+  const attachText = (value: string) => {
+    if (allSegments.length === 0) {
+      leadText = joinParagraphs(leadText, value);
+      return;
+    }
+    const last = allSegments[allSegments.length - 1]!;
+    allSegments[allSegments.length - 1] = { ...last, reply: joinParagraphs(last.reply, value) };
+  };
 
   for (let i = 0; i < chunks.length; i += 1) {
     const chunk = chunks[i]!;
     const parsed = parseChunk(chunk, hasSeparator);
-    if (parsed) {
-      allSegments.push(...parsed);
+
+    if (parsed.segments.length === 0) {
+      // In a multi-quote review batch, a trailing non-quote chunk after `---` is the summary.
+      if (hasSeparator && i === chunks.length - 1 && allSegments.length > 0) {
+        summary = chunk;
+      } else {
+        attachText(chunk);
+      }
       continue;
     }
 
-    // In a multi-quote review batch, a trailing non-quote chunk after `---` is the summary.
-    if (hasSeparator && i === chunks.length - 1 && allSegments.length > 0) {
-      summary = chunk;
-      continue;
-    }
-
-    // Any leading or middle non-quote chunk means this is not a structured quote message.
-    return null;
+    if (parsed.lead) attachText(parsed.lead);
+    allSegments.push(...parsed.segments);
   }
 
   if (allSegments.length === 0) return null;
 
   return {
+    leadText,
     segments: allSegments,
     summary,
   };
+}
+
+/** 32-bit FNV-1a hash over UTF-16 code units, rendered in base 36. */
+export function fnv1aHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export interface QuotedTimelineSourceItem {
+  readonly text: string;
+  readonly messageId?: string | null;
+  readonly clientMessageId?: string | null;
+}
+
+/**
+ * Builds a deterministic, plugin-local timeline item id for a transformed `user_message`.
+ * Paseo keys plugin timeline items by `${pluginId}/${id}`, so every quoted message needs a
+ * distinct id or multiple quoted messages collapse into one rendered item.
+ */
+export function buildQuotedTimelineItemId(item: QuotedTimelineSourceItem): string {
+  const stableId = item.messageId || item.clientMessageId;
+  if (stableId) return `quoted-${stableId}`;
+  return `quoted-h${fnv1aHash(item.text)}-${item.text.length.toString(36)}`;
 }
