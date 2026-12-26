@@ -1244,10 +1244,18 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
     const member = currentMember;
     if (!snap || !member) return;
     const formatted = formatQuote(snap.source);
+    const pillMode = member.settings().quoteInsertMode === "pill";
     hide();
     window.getSelection()?.removeAllRanges();
-    const ok = await member.quote(formatted, snap.agentId, followUp);
-    if (!ok) showToast(member.t("bar.noComposer"), "error", snap.anchor);
+    const ok = await member.quote(formatted, snap.agentId, followUp, {
+      preview: snap.preview,
+      origin: snap.origin,
+    });
+    if (!ok) {
+      showToast(member.t("bar.noComposer"), "error", snap.anchor);
+    } else if (pillMode) {
+      showToast(member.t("bar.quotedPill"), "info", snap.anchor);
+    }
   };
 
   const doSubmitNote = async () => {
