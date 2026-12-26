@@ -15,6 +15,8 @@ test("resolveSettings defaults preserve strict visual restraint", () => {
   assert.equal(s.enableAnnotations, true);
   assert.equal(s.showPhrasesInline, false);
   assert.equal(s.desktopSheetEntry, "none");
+  assert.equal(s.renderQuoteCards, true);
+  assert.equal(s.quoteInsertMode, "inline");
   assert.equal(s.sideChat.enabled, true);
   assert.equal(s.sideChat.reuseExisting, true);
   assert.equal(s.sideChat.contextCharBudget, 60_000);
