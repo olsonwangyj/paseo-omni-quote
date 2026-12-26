@@ -6,7 +6,7 @@ An All-in-One quoting plugin for [Paseo](https://paseo.sh) across desktop, web, 
 
 1. **Restrained Single-Row Desktop / Web Floating Selection Bar**
    - Default single row with 4 core actions: **Quote (`Q`)**, **Note (`A`)**, **Side (`S`)**, and **Copy**.
-   - **Compact Quote Pill by default**: **Quote (`Q`)** attaches a clean quote pill above the composer so the input box stays uncluttered (inline Markdown insertion is selectable in Settings, and sent Markdown quotes render as collapsible Quote Cards in the chat timeline).
+   - **Paired Quote Cards by default**: **Quote (`Q`)** adds a dedicated Quote Bubble + Description card below the chat (`addChatFooterItem`) so multiple quotes never pile up or overlap above the composer (inline Markdown insertion remains selectable in Settings).
    - **Multi-surface extraction**:
      - **Chat messages**: lossless Markdown serialization via Paseo's copy handler, preserving code fences with language tags, inline code, tables, lists, and indentation.
      - **Terminal output (`.xterm`)**: auto-detects terminal tab title and wraps output in a `console` fenced code block.
@@ -14,10 +14,11 @@ An All-in-One quoting plugin for [Paseo](https://paseo.sh) across desktop, web, 
    - **Zero-clutter `1–9` quick follow-up phrases**: triggerable by pressing `1–9` anytime the bar is visible (and no input is focused) without expanding the bar; expandable on demand via the compact lightning icon (`⚡`), or optionally shown inline via Settings.
    - **Multi-host deduplication**: shares one window-wide floating bar across connected hosts and routes every action to the owning host.
 
-2. **PR-Review Style Multi-Quote Annotation Queue**
-   - Highlight multiple passages across chats, files, or terminals and press `A` (or **Note**) to write per-excerpt comments.
-   - Built on Paseo's official composer attachment API (`addAttachmentSource` + `composer.addAttachment`), so queued notes are automatically sent with your next message and cleared on send.
-   - Completely hidden when empty; shows a single compact count `ComposerPill` above the composer when notes are queued. Click to review, edit notes inline, delete, jump back to source files and line numbers, or merge all into the composer text.
+2. **Paired Quote-Bubble + Description Tray & PR-Review Queue**
+   - Highlight multiple passages across chats, files, or terminals using `Q` (**Quote**) or `A` (**Note**).
+   - Each quoted passage appears in a clean vertical tray at the bottom of the chat (`addChatFooterItem`) as its own Quote Bubble with a direct description input right beneath it — zero horizontal chip overlap.
+   - Press **Send (`N`)** (or `⌘/Ctrl + Enter` on desktop/web) to send all pairs (plus any extra text in the main composer) as structured Markdown that immediately renders as a paired `QuotedUserMessageCard` in the chat dialog, or click **Into composer** to paste into the input box.
+   - Completely hidden when empty; also shows a single synced count `ComposerPill` above the composer when items are queued (handy when scrolled up in a long chat) with inline description editing, file:line jump-back, **Merge into composer**, **Clear**, and **Send (`N`)**.
 
 3. **Codex-Style Side Chat Draft & Reuse**
    - Pressing `S` (**Side**) opens a right-hand draft panel in the Explorer without immediately creating an agent.
@@ -39,7 +40,7 @@ Active only while the floating bar is visible and focus is not inside an editabl
 
 | Key | Action |
 | --- | --- |
-| `Q` | Attach selection as a compact quote pill above the composer (or insert inline Markdown via Settings) |
+| `Q` | Add selection as a paired quote card + description input below chat (or insert inline Markdown via Settings) |
 | `A` | Open inline review note card and add to annotation queue |
 | `S` | Queue selection into right-hand Side Chat draft panel |
 | `1`–`9` | Quote selection immediately followed by quick phrase 1–9 |
@@ -77,7 +78,7 @@ paseo plugin reload omni-quote
 
 ## Architecture & Cross-Platform Isolation
 
-- `shared/` — Pure Zod schemas and runtime-neutral helpers (`settings.ts`, `annotation.ts`, `format.ts`).
+- `shared/` — Pure Zod schemas and runtime-neutral helpers (`settings.ts`, `annotation.ts`, `format.ts`, `quote-draft.ts`, `quote-message.ts`).
 - `index.server.ts` — Registers host-synced settings (`omni-quote`) and the attachment source search RPC.
 - `index.client.tsx` & `client/` — Pure React Native UI primitives (`View`, `Text`, `Pressable`, `ScrollView`, `TextInput`) styled exclusively with `theme.colors`, `theme.fontSize`, and `layout.compact`.
 - `client/web.ts` — The sole module touching browser DOM APIs, guarded by `Platform.OS === "web"`, keeping `tsconfig.json` strictly free of `"DOM"` for crash-free iOS and Android execution.

@@ -6,8 +6,8 @@ OmniQuote combines selection quoting, a PR-review style annotation queue, Codex-
 
 Select text in an agent chat, an xterm terminal, or a file or Markdown panel. A single-row floating bar matching Paseo's active light or dark theme appears above or below the selection with four core actions:
 
-- **Quote** (`Q`): attaches the selection as a compact quote pill above the target chat composer so the input box stays clean (preserving fenced code blocks with language tags, inline code backticks, and indentation). Inline Markdown insertion can be selected in Settings, and sent Markdown quotes render as collapsible Quote Cards in the chat timeline.
-- **Note** (`A`): opens a compact note card at the selection so you can attach a review comment and add the pair to the chat's queued annotation list.
+- **Quote** (`Q`): adds the selection as a dedicated Quote Bubble with a direct description field below the chat so multiple quotes stay cleanly paired instead of piling up above the composer (preserving fenced code blocks with language tags, inline code backticks, and indentation). Inline Markdown insertion can be selected in Settings.
+- **Note** (`A`): opens a compact note card at the selection so you can write a review comment and add the `[quote + description]` pair to the same chat draft tray.
 - **Side** (`S`): opens a right-hand Side Chat draft panel in the Explorer and queues the selection without creating a child agent yet.
 - **Copy**: copies the selected Markdown or terminal output to the clipboard.
 
@@ -15,9 +15,9 @@ Quick follow-up phrases (`1`–`9`) stay hidden from the main bar by default to 
 
 When selecting from a terminal, OmniQuote detects the terminal tab name and wraps the output in a `console` fenced code block. When selecting from a file panel, it attaches the file path, inferred language tag, and line range when line numbers are visible. In split layouts, selections from terminals or files target the active or most recently used agent chat, indicated by a compact target label on the bar.
 
-### Queued quotes & PR-review annotation queue
+### Paired quote cards & PR-review queue
 
-Queued quotes and review notes are stored as native composer attachments on the target chat. When nothing is queued, nothing is shown above the composer. When one or more quotes or notes are queued, a single compact count pill appears above the composer (automatically labeled by quotes, notes, or both). Opening the pill lets you review, add or edit comments inline, delete, jump back to source files and line numbers, or merge all items into the composer text. Sending your main message automatically includes all queued items.
+Queued quotes and review notes appear in a vertical card tray at the bottom of the chat (`addChatFooterItem`) where each Quote Bubble sits directly above its own description input. When nothing is queued, the tray and summary pill are completely hidden. Clicking **Send** (or pressing `⌘/Ctrl + Enter` on desktop and web) sends all paired quotes and descriptions (along with any extra text in the composer) as structured Markdown that renders as paired Quote Cards in the chat timeline; **Into composer** moves the formatted draft into the main input box. A single synced count pill also appears above the composer so you can edit descriptions, jump back to source files and line numbers, merge into the composer, or send even while scrolled up in a long conversation.
 
 ### Codex-style side chat
 
