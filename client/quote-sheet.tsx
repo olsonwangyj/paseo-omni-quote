@@ -23,6 +23,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { formatCompactQuote } from "../shared/format";
 import { usableFollowUps } from "../shared/settings";
 import {
   blockBody,
@@ -491,24 +492,13 @@ function OmniQuoteSheetBody({
 
   const doInsert = async (followUp = "") => {
     if (!hasSelection) return;
-    const formatted = toBlockquote(activeText);
-    const pillMode = settings.quoteInsertMode === "pill";
-    if (pillMode) {
-      draftStore.add(agentId, {
-        id: createId(),
-        quote: formatted,
-        comment: followUp.trim(),
-        preview: activeText.replace(/\s+/g, " ").trim(),
-        origin: { kind: "chat", agentId },
-      });
-      close();
-      toast.show(t("bar.quotedPill"), { variant: "success" });
-      return;
-    }
     if (!composer) {
       toast.show(t("sheet.noComposer"), { variant: "error" });
       return;
     }
+    const formatted = settings.compactQuotePreview
+      ? formatCompactQuote({ text: activeText, code: null })
+      : toBlockquote(activeText);
     close();
     await insertFormattedQuote(composer, formatted, followUp);
   };

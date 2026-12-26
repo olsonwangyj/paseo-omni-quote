@@ -64,7 +64,8 @@ export const omniQuoteSettings = defineSettings({
     showPhrasesInline: z.boolean().default(false),
     desktopSheetEntry: DesktopSheetEntrySchema.default("none"),
     renderQuoteCards: z.boolean().default(true),
-    quoteInsertMode: QuoteInsertModeSchema.default("pill"),
+    compactQuotePreview: z.boolean().default(true),
+    quoteInsertMode: QuoteInsertModeSchema.optional(),
     followUps: z.array(FollowUpSchema).max(MAX_FOLLOW_UPS).optional(),
     sideChat: SideChatConfigSchema.optional(),
     shortcuts: ShortcutsSchema.optional(),
@@ -81,6 +82,7 @@ export interface ResolvedOmniQuoteSettings {
   readonly showPhrasesInline: boolean;
   readonly desktopSheetEntry: DesktopSheetEntry;
   readonly renderQuoteCards: boolean;
+  readonly compactQuotePreview: boolean;
   readonly quoteInsertMode: QuoteInsertMode;
   readonly followUps: readonly FollowUp[] | null;
   readonly sideChat: SideChatConfig;
@@ -124,7 +126,8 @@ export function resolveSettings(raw?: Partial<OmniQuoteSettingsValues>): Resolve
     showPhrasesInline: raw?.showPhrasesInline ?? false,
     desktopSheetEntry: raw?.desktopSheetEntry ?? "none",
     renderQuoteCards: raw?.renderQuoteCards ?? true,
-    quoteInsertMode: raw?.quoteInsertMode ?? "pill",
+    compactQuotePreview: raw?.compactQuotePreview ?? true,
+    quoteInsertMode: raw?.quoteInsertMode ?? "inline",
     followUps: raw?.followUps ?? null,
     sideChat: resolveSideChatConfig(raw?.sideChat),
     shortcuts: resolveShortcuts(raw?.shortcuts),
