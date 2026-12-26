@@ -73,7 +73,7 @@ test("mergeAnnotationsToMarkdown separates queued notes with horizontal rules", 
   assert.equal(formatOriginTitle({ kind: "terminal", name: "bash" }, "out"), "Terminal: bash");
 });
 
-test("createAnnotationItem produces crisp identifiers for file, terminal, and chat quotes", () => {
+test("createAnnotationItem produces crisp <= 16 char identifiers for file, terminal, and chat quotes", () => {
   const fileItem = createAnnotationItem({
     id: "f1",
     quote: "> src/app.ts:12-20\n```ts\nconst x = 1;\n```",
@@ -81,7 +81,17 @@ test("createAnnotationItem produces crisp identifiers for file, terminal, and ch
     preview: "const x = 1;",
     origin: { kind: "file", path: "src/app.ts", lineStart: 12, lineEnd: 20, language: "ts" },
   });
-  assert.equal(fileItem.identifier, "src/app.ts:12-20");
+  assert.equal(fileItem.identifier, "app.ts:12");
+  assert.ok(fileItem.identifier.length <= 16);
+
+  const longFileItem = createAnnotationItem({
+    id: "f2",
+    quote: "> src/very-long-component-name.tsx:100\n```tsx\n<View />\n```",
+    comment: "",
+    preview: "<View />",
+    origin: { kind: "file", path: "src/very-long-component-name.tsx", lineStart: 100 },
+  });
+  assert.ok(longFileItem.identifier.length <= 16);
 
   const termItem = createAnnotationItem({
     id: "t1",
@@ -90,7 +100,8 @@ test("createAnnotationItem produces crisp identifiers for file, terminal, and ch
     preview: "npm test",
     origin: { kind: "terminal", name: "bash" },
   });
-  assert.equal(termItem.identifier, "Terminal: bash");
+  assert.equal(termItem.identifier, "Term: bash");
+  assert.ok(termItem.identifier.length <= 16);
 
   const chatItem = createAnnotationItem({
     id: "c1",
@@ -100,8 +111,17 @@ test("createAnnotationItem produces crisp identifiers for file, terminal, and ch
     origin: { kind: "chat", agentId: "agent-1" },
   });
   assert.ok(!chatItem.identifier.includes(">"));
-  assert.ok(chatItem.identifier.length <= 32);
-  assert.equal(chatItem.identifier, "First line of a fairly long quo…");
+  assert.ok(chatItem.identifier.length <= 16);
+  assert.equal(chatItem.identifier, "First line of a…");
+
+  const emptyChatItem = createAnnotationItem({
+    id: "c2",
+    quote: ">",
+    comment: "",
+    preview: "   ",
+    origin: { kind: "chat" },
+  });
+  assert.equal(emptyChatItem.identifier, "Quote");
 });
 
 test("classifyAnnotationQueue distinguishes pure quotes, pure notes, and mixed queues", () => {

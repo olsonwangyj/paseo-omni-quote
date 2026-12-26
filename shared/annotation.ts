@@ -89,13 +89,33 @@ export function formatOriginTitle(origin: AnnotationOrigin, fallbackPreview: str
   return singleLine.length > 56 ? `${singleLine.slice(0, 55)}…` : singleLine || "Quote";
 }
 
-function formatAnnotationIdentifier(origin: AnnotationOrigin, title: string, preview: string): string {
-  if (origin.kind === "chat") {
-    const clean = cleanSingleLinePreview(preview);
-    if (!clean) return "Quote";
-    return clean.length > 32 ? `${clean.slice(0, 31)}…` : clean;
+const MAX_IDENTIFIER_LENGTH = 16;
+
+function truncateIdentifier(text: string): string {
+  const clean = text.trim();
+  if (!clean) return "Quote";
+  return clean.length > MAX_IDENTIFIER_LENGTH
+    ? `${clean.slice(0, MAX_IDENTIFIER_LENGTH - 1)}…`
+    : clean;
+}
+
+function formatAnnotationIdentifier(origin: AnnotationOrigin, _title: string, preview: string): string {
+  if (origin.kind === "file") {
+    const base = origin.path.split(/[\\/]/).pop() || origin.path;
+    const withLine = origin.lineStart ? `${base}:${origin.lineStart}` : base;
+    if (withLine.length <= MAX_IDENTIFIER_LENGTH) return withLine;
+    return truncateIdentifier(base);
   }
-  return title.length > 48 ? `${title.slice(0, 47)}…` : title;
+  if (origin.kind === "markdown") {
+    const base = origin.path.split(/[\\/]/).pop() || origin.path;
+    return truncateIdentifier(base);
+  }
+  if (origin.kind === "terminal") {
+    const label = origin.name?.trim() ? `Term: ${origin.name.trim()}` : "Terminal";
+    return truncateIdentifier(label);
+  }
+  const clean = cleanSingleLinePreview(preview);
+  return clean ? truncateIdentifier(clean) : "Quote";
 }
 
 export type AnnotationQueueKind = "quotes" | "notes" | "mixed";
