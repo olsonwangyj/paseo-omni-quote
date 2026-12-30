@@ -4,6 +4,12 @@ All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-30
+
+### Fixed
+- **iOS & Android (React Native Hermes) startup crash**: Replaced the ES2018 negative-lookbehind regex `(?<!...)` in `client/blocks.ts` (`splitSentences`) with a lookbehind-free implementation. Hermes rejects lookbehind assertions at bundle parse time (`SyntaxError`), which previously prevented the entire `omni-quote` client bundle from loading on native iOS and Android devices.
+- **Release audit (`scripts/check-release.mjs`)**: Added an automated Hermes regex lookbehind check across `index.client.tsx`, `client/`, and `shared/`.
+
 ## [1.2.1] - 2026-12-30
 
 ### Fixed
