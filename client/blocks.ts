@@ -309,8 +309,9 @@ export function splitCodeLines(block: QuoteBlock, group: string): QuoteBlock[] {
   }));
 }
 
-const SENTENCE_END =
-  /[。！？；…]+[”’」』）)]*|(?:(?<!\d)(?<!\b(?:e\.g|i\.e|etc|vs|cf|approx|Mr|Mrs|Ms|Dr|St))\.+|[!?;]+)["')\]*_]*(?=\s|$)|\n+/g;
+// Keep strictly free of regex lookbehind (`(?<=` / `(?<!`) for React Native Hermes compatibility.
+const SENTENCE_END_SOURCE = String.raw`[。！？；…]+[”’」』）)]*|(?:\.+|[!?;]+)["')\]*_]*(?=\s|$)|\n+`;
+const ABBREVIATION_BEFORE_DOT = /(?:^|[^A-Za-z0-9_])(?:e\.g|i\.e|etc|vs|cf|approx|Mr|Mrs|Ms|Dr|St)$/;
 const MIN_SENTENCE = 4;
 
 export function splitSentences(block: QuoteBlock, group: string): QuoteBlock[] {
@@ -318,8 +319,18 @@ export function splitSentences(block: QuoteBlock, group: string): QuoteBlock[] {
   const source = blockBody(block);
   const pieces: string[] = [];
   let start = 0;
-  for (const match of source.matchAll(SENTENCE_END)) {
-    const end = (match.index ?? 0) + match[0].length;
+  const matcher = new RegExp(SENTENCE_END_SOURCE, "g");
+  let match: RegExpExecArray | null;
+  while ((match = matcher.exec(source)) !== null) {
+    const idx = match.index;
+    const token = match[0];
+    if (token.startsWith(".")) {
+      const before = source.slice(0, idx);
+      if (/\d$/.test(before) || ABBREVIATION_BEFORE_DOT.test(before)) {
+        continue;
+      }
+    }
+    const end = idx + token.length;
     pieces.push(source.slice(start, end));
     start = end;
   }

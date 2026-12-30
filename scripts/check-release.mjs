@@ -59,6 +59,29 @@ if (leaks.length > 0) {
   ok(`Cross-platform isolation audit passed (${auditTargets.length} files checked)`);
 }
 
+// 2b. Hermes regex compatibility audit (lookbehind throws SyntaxError at parse time on iOS/Android)
+const hermesTargets = [
+  ...walk(path.join(root, "client")),
+  ...walk(path.join(root, "shared")),
+  path.join(root, "index.client.tsx"),
+];
+const lookbehindHits = [];
+for (const file of hermesTargets) {
+  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
+    if (/\(\?<[=!]/.test(line)) {
+      lookbehindHits.push(`${path.relative(root, file)}:${index + 1}: ${trimmed}`);
+    }
+  });
+}
+if (lookbehindHits.length > 0) {
+  fail(`Hermes-incompatible regex lookbehind found:\n  ${lookbehindHits.join("\n  ")}`);
+} else {
+  ok(`Hermes regex compatibility audit passed (${hermesTargets.length} files checked)`);
+}
+
 // 3. Manifest & asset verification
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "paseo-plugin.json"), "utf8"));
 if (manifest.id !== "omni-quote") fail(`Expected manifest.id "omni-quote", got "${manifest.id}"`);

@@ -43,6 +43,12 @@ test("splitSentences splits English and Chinese prose cleanly", () => {
   const sentences = splitSentences(blocks[0]!, "g1");
   assert.equal(sentences.length, 3);
   assert.equal(joinBlocks([sentences[0]!, sentences[1]!]), "第一句内容。第二句内容！");
+
+  const enBlocks = splitBlocks("Use e.g. Dr. Smith's parser for 1. It handles 3.14 cleanly. Next sentence!");
+  const enSentences = splitSentences(enBlocks[0]!, "g2");
+  assert.equal(enSentences.length, 2);
+  assert.equal(enSentences[0]!.body, "Use e.g. Dr. Smith's parser for 1. It handles 3.14 cleanly.");
+  assert.equal(enSentences[1]!.body, "Next sentence!");
 });
 
 test("splitCodeLines and joinBlocks re-fence contiguous picked lines", () => {
