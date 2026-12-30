@@ -43,10 +43,9 @@ Write all code, comments, documentation, and commit messages in English, making 
 
 ## Release & Official Paseo Registry (`getpaseo/plugins`) Workflow
 
-### SHA-256 Git Repository Note
+### Git Object Format Note
 
-`olsonwangyj/paseo-omni-quote` uses **SHA-256 Git object format** (`git init --object-format=sha256`).
-GitHub Actions handles SHA-256 checkout explicitly in `.github/workflows/ci.yml` — do not replace it with stock `actions/checkout` unless SHA-256 support is confirmed.
+`olsonwangyj/paseo-omni-quote` uses standard **SHA-1 Git object format** (40-character commit hashes) for full compatibility with `getpaseo/plugins` and GitHub Actions `actions/checkout@v4`.
 
 ### Release Checklist (`vX.Y.Z`)
 
