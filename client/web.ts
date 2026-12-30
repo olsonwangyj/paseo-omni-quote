@@ -1653,11 +1653,15 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
   let currentMember: WebQuoteMember | null = null;
   let rememberedAgentId: string | null = null;
   let lastPointer: PointerInfo | null = null;
+  let lastPointerType = "";
   let pendingSync = 0;
+  let touchSyncTimer = 0;
   let copyFlashTimer = 0;
   let excerptExpanded = false;
 
   const hide = () => {
+    window.clearTimeout(touchSyncTimer);
+    touchSyncTimer = 0;
     mode = "hidden";
     current = null;
     currentMember = null;
@@ -1925,6 +1929,14 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
     if (pendingSync === 0) pendingSync = window.setTimeout(sync, 16);
   };
 
+  const scheduleTouchSync = () => {
+    window.clearTimeout(touchSyncTimer);
+    touchSyncTimer = window.setTimeout(() => {
+      touchSyncTimer = 0;
+      sync();
+    }, 260);
+  };
+
   // Shadow DOM click handling (prevent mousedown from clearing selection)
   const onShadowMouseDown: DomListener = (event) => {
     const target = elementOf(event.target);
@@ -1980,7 +1992,9 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
     }
   };
 
-  const onDocumentPointerDown: DomListener = (event) => {
+  const onDocumentPointerDown: DomListener = (raw) => {
+    const event = raw as DomPointerEvent;
+    lastPointerType = event.pointerType ?? "";
     const target = elementOf(event.target);
     const touchedAgent = agentAt(target);
     if (touchedAgent) rememberedAgentId = touchedAgent;
@@ -1991,6 +2005,7 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
 
   const onDocumentPointerUp: DomListener = (raw) => {
     const event = raw as DomPointerEvent;
+    lastPointerType = event.pointerType ?? "";
     if (event.target && host.contains(event.target)) return;
     lastPointer = { x: event.clientX, y: event.clientY, target: event.target };
     scheduleSync();
@@ -2074,10 +2089,19 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
   };
 
   const onSelectionChange: DomListener = () => {
-    if (mode !== "bar" && mode !== "phrases") return;
-    if (current?.surface === "terminal") return;
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed) hide();
+    if (mode === "bar" || mode === "phrases") {
+      if (current?.surface === "terminal") return;
+      if (!selection || selection.isCollapsed) {
+        hide();
+      } else if (lastPointerType === "touch") {
+        scheduleTouchSync();
+      }
+      return;
+    }
+    if (mode === "hidden" && lastPointerType === "touch" && selection && !selection.isCollapsed) {
+      scheduleTouchSync();
+    }
   };
 
   const onViewportChange: DomListener = () => {
@@ -2108,6 +2132,7 @@ export function installWebSelectionBar(registry: WebQuoteRegistry): () => void {
   return () => {
     stopRegistryWatch();
     window.clearTimeout(pendingSync);
+    window.clearTimeout(touchSyncTimer);
     window.clearTimeout(copyFlashTimer);
     window.clearTimeout(toastTimer);
     noteInput.removeEventListener("keydown", onNoteKeyDown);

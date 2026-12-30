@@ -362,8 +362,10 @@ function registerQuoteDrawerPill(
 
     if (!workspaceId || !agentId) return null;
 
-    // On iOS/Android always show 1 compact Quote pill; on desktop/web stay completely clean unless opted in.
-    const showPill = Platform.OS !== "web" || settings.desktopSheetEntry === "pill";
+    // On native mobile (iOS/Android) and compact mobile web viewports always show 1 compact Quote pill;
+    // on wide desktop/web stay completely clean unless opted in.
+    const showPill =
+      Platform.OS !== "web" || layout.compact || settings.desktopSheetEntry === "pill";
     if (!showPill && !modalOpen) return null;
 
     return (

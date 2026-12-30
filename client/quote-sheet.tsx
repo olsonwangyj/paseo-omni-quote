@@ -22,7 +22,7 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { formatCompactQuote } from "../shared/format";
 import { usableFollowUps } from "../shared/settings";
 import {
@@ -55,6 +55,7 @@ const OLDER_PAGE_LIMIT = 60;
 const MAX_EMPTY_OLDER_PAGES = 4;
 const MIN_CODE_LINES_FOR_PICKER = 4;
 const MAX_CACHED_AGENTS = 16;
+const MONO_FONT = Platform.select({ ios: "Menlo", default: "monospace" });
 
 type TimelinePage = Awaited<
   ReturnType<ReturnType<ReturnType<typeof usePaseo>["agents"]["ref"]>["timeline"]["refetch"]>
@@ -949,7 +950,7 @@ function OmniQuoteSheetBody({
                               textAlign: "right",
                               color: colors.foregroundMuted,
                               fontSize: codeSize - 1,
-                              fontFamily: "monospace",
+                              fontFamily: MONO_FONT,
                             }}
                           >
                             {idx + 1}
@@ -959,7 +960,7 @@ function OmniQuoteSheetBody({
                               flex: 1,
                               color: colors.foreground,
                               fontSize: codeSize,
-                              fontFamily: "monospace",
+                              fontFamily: MONO_FONT,
                             }}
                           >
                             {lineUnit.block.body || " "}
@@ -1067,7 +1068,7 @@ function OmniQuoteSheetBody({
                           color: colors.foreground,
                           fontSize: codeSize,
                           lineHeight: 17,
-                          fontFamily: "monospace",
+                          fontFamily: MONO_FONT,
                         }}
                       >
                         {body}
@@ -1094,7 +1095,7 @@ function OmniQuoteSheetBody({
                             {run.kind === "code" ? (
                               <Text
                                 style={{
-                                  fontFamily: "monospace",
+                                  fontFamily: MONO_FONT,
                                   backgroundColor: colors.surface1,
                                   fontSize: codeSize,
                                 }}

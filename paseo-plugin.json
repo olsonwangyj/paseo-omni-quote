@@ -20,6 +20,6 @@
     "assets/preview-mobile-en.png"
   ],
   "requirements": {
-    "paseo": ">=0.22.4"
+    "paseo": ">=0.20.0"
   }
 }
