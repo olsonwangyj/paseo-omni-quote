@@ -1,8 +1,16 @@
 {
   "name": "paseo-omni-quote",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "All-in-one quoting plugin for Paseo across desktop, web, iOS, and Android.",
   "license": "MIT",
+  "homepage": "https://github.com/olsonwangyj/paseo-omni-quote#readme",
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "quote",
+    "annotation",
+    "side-chat"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/olsonwangyj/paseo-omni-quote.git"

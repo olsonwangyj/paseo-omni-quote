@@ -4,6 +4,15 @@ All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-30
+
+### Fixed
+- **Mobile & compact web quoting**: Always show the compact **Quote** pill above the composer in compact web/mobile viewports (`layout.compact`) in addition to native iOS/Android, add debounced touch `selectionchange` support for mobile web selection handles, and use `Platform.select({ ios: "Menlo", default: "monospace" })` in `OmniQuoteSheet`.
+- **Broader mobile app compatibility**: Lowered `requirements.paseo` in `paseo-plugin.json` from `>=0.22.4` to `>=0.20.0` (matching the actual minimum APIs used) so mobile Paseo apps on `0.20.x`–`0.22.3` load OmniQuote instead of skipping it.
+
+### Changed
+- **npm publication readiness**: Added npm package metadata (`homepage`, `keywords`) for direct npm publishing and Paseo registry submission (`paseo-omni-quote`).
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

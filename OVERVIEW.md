@@ -29,7 +29,7 @@ Mobile operating systems do not let plugins extend the system text selection men
 
 ## Setup and requirements
 
-Requires Paseo 0.22.4 or later. No external tools, accounts, or API tokens are required.
+Requires Paseo 0.20.0 or later. No external tools, accounts, or API tokens are required.
 
 Configure the plugin under **Settings → Plugins → OmniQuote**, organized into four tabs synced across devices connected to the same host:
 

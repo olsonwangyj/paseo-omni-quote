@@ -48,7 +48,13 @@ Active only while the floating bar is visible and focus is not inside an editabl
 
 ## Installation & Local Development
 
-Requires Paseo `>= 0.22.4` with plugins enabled (`Settings → Plugins → Enable plugins`).
+Requires Paseo `>= 0.20.0` with plugins enabled (`Settings → Plugins → Enable plugins`).
+
+### Install from npm
+
+```bash
+paseo plugin add npm:paseo-omni-quote
+```
 
 ### Install from Git
 
