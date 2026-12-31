@@ -4,6 +4,9 @@ All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Inline composer quote bubbles on Paseo 0.23+ (`client/web.ts`)**: Extended the Shadow DOM composer bubble overlay to support Paseo 0.23+'s ProseMirror/Tiptap `[data-prompt-editor]` chat composer (measuring `<p>` paragraphs directly, tracking `contenteditable` caret/selection overlap, allowing descendant element hit-testing in occlusion checks, and syncing via `MutationObserver`) while preserving `<textarea>` compatibility.
+
 ## [1.2.2] - 2026-12-30
 
 ### Fixed

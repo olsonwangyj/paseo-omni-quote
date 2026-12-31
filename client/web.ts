@@ -34,6 +34,7 @@ const CODE_SPAN = '[data-paseo-markdown-tag="code"]';
 const CODE_LANGUAGE_ATTR = "data-paseo-markdown-language";
 const CODE_SURFACE = "[data-pmono]";
 const TERMINAL = ".xterm";
+const PROMPT_EDITOR = "[data-prompt-editor]";
 
 // ---------------------------------------------------------------------------
 // Minimal DOM types (so tsconfig.json stays strictly free of "DOM")
@@ -102,6 +103,7 @@ interface DomElement extends DomNode {
   readonly clientHeight: number;
   readonly scrollTop: number;
   readonly scrollLeft: number;
+  readonly children?: ArrayLike<DomElement>;
   textContent: string | null;
   innerHTML: string;
   hidden: boolean;
@@ -162,6 +164,9 @@ interface DomRange {
   readonly startContainer: DomNode;
   readonly endContainer: DomNode;
   readonly commonAncestorContainer: DomNode;
+  readonly startOffset?: number;
+  readonly endOffset?: number;
+  readonly collapsed?: boolean;
   getClientRects(): ArrayLike<DomRect>;
   getBoundingClientRect(): DomRect;
 }
@@ -197,6 +202,16 @@ interface DomResizeObserver {
 }
 
 declare const ResizeObserver: (new (callback: () => void) => DomResizeObserver) | undefined;
+
+interface DomMutationObserver {
+  observe(
+    target: DomNode,
+    options?: { childList?: boolean; subtree?: boolean; characterData?: boolean },
+  ): void;
+  disconnect(): void;
+}
+
+declare const MutationObserver: (new (callback: () => void) => DomMutationObserver) | undefined;
 
 declare const document: DomEventTarget & {
   readonly body: DomElement;
@@ -493,7 +508,7 @@ function readDomSnapshot(
   const chatRoot = start.closest(CHAT_SCROLL);
   const fileRoot = !chatRoot && allowFile ? start.closest(FILE_PANE) : null;
   if (chatRoot && end.closest(CHAT_SCROLL) !== chatRoot) return null;
-  if (fileRoot && (end.closest(FILE_PANE) !== fileRoot || start.closest("textarea, input"))) return null;
+  if (fileRoot && (end.closest(FILE_PANE) !== fileRoot || start.closest("textarea, input, [data-prompt-editor]"))) return null;
   if (!chatRoot && !fileRoot) return null;
 
   const rects = range.getClientRects();
@@ -1088,24 +1103,81 @@ function hasNearbyChatScroll(element: DomElement): boolean {
   return false;
 }
 
-function isChatComposerTextarea(ta: DomTextArea): boolean {
-  if (ta.getAttribute("data-omni-quote-note-input") !== null) return false;
-  if (ta.disabled || ta.readOnly) return false;
-  if (!isVisible(ta)) return false;
-  if (ta.closest(FILE_PANE) || ta.closest(TERMINAL)) return false;
-  if (ta.closest(`[data-testid^="${SIDE_CHAT_TESTID_PREFIX}"]`)) return true;
-  if (ta.closest(PANE)) return true;
-  return hasNearbyChatScroll(ta);
+function isPromptEditorElement(el: DomElement): boolean {
+  return el.matches(PROMPT_EDITOR);
 }
 
-function agentIdForComposer(ta: DomTextArea): string | null {
-  const sideContainer = ta.closest(`[data-testid^="${SIDE_CHAT_TESTID_PREFIX}"]`);
+function isChatComposerElement(el: DomElement): boolean {
+  if (el.getAttribute("data-omni-quote-note-input") !== null) return false;
+  if (el.tagName?.toUpperCase() === "TEXTAREA") {
+    const ta = el as DomTextArea;
+    if (ta.disabled || ta.readOnly) return false;
+  } else {
+    if (el.getAttribute("aria-readonly") === "true") return false;
+    if (el.getAttribute("contenteditable") === "false") return false;
+  }
+  if (!isVisible(el)) return false;
+  if (el.closest(FILE_PANE) || el.closest(TERMINAL)) return false;
+  if (isPromptEditorElement(el)) return true;
+  if (el.closest(`[data-testid^="${SIDE_CHAT_TESTID_PREFIX}"]`)) return true;
+  if (el.closest(PANE)) return true;
+  return hasNearbyChatScroll(el);
+}
+
+function promptEditorParagraphs(editor: DomElement): DomElement[] {
+  if (editor.children) {
+    const direct = Array.from(editor.children).filter(
+      (child) => child.tagName?.toUpperCase() === "P",
+    );
+    if (direct.length > 0) return direct;
+  }
+  return Array.from(editor.querySelectorAll("p")).filter(
+    (child) => child.parentElement === editor,
+  );
+}
+
+function activeParagraphRange(
+  editor: DomElement,
+  paragraphs: readonly DomElement[],
+): { start: number; end: number } | null {
+  const active = document.activeElement;
+  if (!active || (active !== editor && !editor.contains(active))) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (range.startContainer !== editor && !editor.contains(range.startContainer)) return null;
+
+  const isCollapsed = range.collapsed ?? sel.isCollapsed;
+  const findIdx = (node: DomNode, offset: number | undefined, isEnd: boolean): number => {
+    if (node === editor) {
+      const idx = offset ?? 0;
+      if (isCollapsed) return Math.max(0, Math.min(idx, paragraphs.length - 1));
+      if (isEnd) return idx <= 0 ? -1 : Math.min(idx - 1, paragraphs.length - 1);
+      return Math.min(idx, paragraphs.length - 1);
+    }
+    for (let i = 0; i < paragraphs.length; i += 1) {
+      const p = paragraphs[i]!;
+      if (p === node || p.contains(node)) return i;
+    }
+    return -1;
+  };
+
+  const start = findIdx(range.startContainer, range.startOffset, false);
+  const end = findIdx(range.endContainer, range.endOffset, true);
+  if (start < 0 && end < 0) return null;
+  const lo = start < 0 ? end : end < 0 ? start : Math.min(start, end);
+  const hi = start < 0 ? end : end < 0 ? start : Math.max(start, end);
+  return { start: lo, end: hi };
+}
+
+function agentIdForComposer(el: DomElement): string | null {
+  const sideContainer = el.closest(`[data-testid^="${SIDE_CHAT_TESTID_PREFIX}"]`);
   const sideTestId = sideContainer?.getAttribute("data-testid") ?? null;
   if (sideTestId?.startsWith(SIDE_CHAT_TESTID_PREFIX)) {
     const id = sideTestId.slice(SIDE_CHAT_TESTID_PREFIX.length);
     if (id) return id;
   }
-  return agentIdOf(nearestUnique(ta, ACTIVE_AGENT_TAB)) ?? agentAt(ta);
+  return agentIdOf(nearestUnique(el, ACTIVE_AGENT_TAB)) ?? agentAt(el);
 }
 
 interface ComposerOverlayHandle {
@@ -1113,10 +1185,51 @@ interface ComposerOverlayHandle {
   destroy(): void;
 }
 
+function buildQuoteBandHtml(params: {
+  line: string;
+  pillId: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  removeLabel: string;
+}): string {
+  const content = params.line.replace(/^>\s+/, "");
+  const compact = parseCompactQuoteLine(content);
+  let iconPath: string = SVG_ICON.quote;
+  let chipHtml = "";
+  let bodyText = content;
+  let monoBody = false;
+
+  if (compact?.sourceKind === "file") {
+    iconPath = SVG_ICON.fileCode;
+    chipHtml = `<span class="pill-chip mono">${escapeHtml(compact.caption)}</span>`;
+    bodyText = compact.body;
+    monoBody = !compact.isMarkdown;
+  } else if (compact?.sourceKind === "terminal") {
+    iconPath = SVG_ICON.terminal;
+    chipHtml = `<span class="pill-chip">${escapeHtml(compact.caption)}</span>`;
+    bodyText = compact.body;
+    monoBody = true;
+  }
+
+  return (
+    `<div class="band" style="left:${params.left}px;top:${params.top}px;width:${params.width}px;height:${params.height}px;">` +
+    `<div class="pill">` +
+    `<span class="pill-icon">${iconSvg(iconPath, 11.5)}</span>` +
+    chipHtml +
+    `<span class="pill-text${monoBody ? " mono" : ""}">${escapeHtml(bodyText)}</span>` +
+    `<button type="button" class="pill-close" data-pill-id="${params.pillId}" aria-label="${escapeHtml(params.removeLabel)}" title="${escapeHtml(params.removeLabel)}">${iconSvg(SVG_ICON.close, 10.5)}</button>` +
+    `</div>` +
+    `</div>`
+  );
+}
+
 /**
  * Antigravity-style Shadow DOM overlay that decorates quote lines (`> ...`) inside visible
- * Paseo chat composer `<textarea>` elements as compact rounded pills without mutating or
- * reparenting Paseo's React-managed textarea DOM.
+ * Paseo chat composers (both Paseo 0.23+ ProseMirror `[data-prompt-editor]` surfaces and
+ * legacy `<textarea>` composers) as compact rounded pills without mutating or reparenting
+ * Paseo's React-managed DOM.
  */
 function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverlayHandle {
   const overlayHost = document.createElement("div");
@@ -1136,7 +1249,7 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
   const layerEl = overlayShadow.querySelector(".layer")!;
   document.body.appendChild(overlayHost);
 
-  // Shared offscreen mirror div for pixel-exact logical line geometry measurement.
+  // Shared offscreen mirror div for pixel-exact logical line geometry measurement in <textarea>.
   const mirror = document.createElement("div");
   mirror.setAttribute("data-omni-quote-mirror", "");
   mirror.setAttribute("aria-hidden", "true");
@@ -1157,8 +1270,9 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
   }
   document.body.appendChild(mirror);
 
-  const pillTargets = new Map<string, { textarea: DomTextArea; lineIndex: number }>();
-  const observedTextareas = new Set<DomTextArea>();
+  const pillTargets = new Map<string, { element: DomElement; lineIndex: number }>();
+  const observedComposers = new Set<DomElement>();
+  const observedPromptEditors = new Set<DomElement>();
   let rafHandle = 0;
   let rafUsesTimeout = false;
   let followUpTimer = 0;
@@ -1171,10 +1285,23 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
         })
       : null;
 
-  const isPointUnoccluded = (ta: DomTextArea, x: number, y: number): boolean => {
+  const mutationObserver =
+    typeof MutationObserver !== "undefined"
+      ? new MutationObserver(() => {
+          scheduleSync();
+        })
+      : null;
+
+  const isPointUnoccluded = (target: DomElement, x: number, y: number): boolean => {
     if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
     const hit = document.elementFromPoint(x, y);
-    return hit === ta || hit === overlayHost || (hit !== null && overlayHost.contains(hit));
+    if (!hit) return false;
+    return (
+      hit === target ||
+      target.contains(hit) ||
+      hit === overlayHost ||
+      overlayHost.contains(hit)
+    );
   };
 
   const renderOverlay = () => {
@@ -1182,17 +1309,34 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
     if (destroyed) return;
 
     pillTargets.clear();
-    const candidates = Array.from(document.querySelectorAll("textarea")) as DomTextArea[];
-    const nextObserved = new Set<DomTextArea>();
+    const candidates = Array.from(
+      document.querySelectorAll(`textarea, ${PROMPT_EDITOR}`),
+    ) as DomElement[];
+    const nextObserved = new Set<DomElement>();
+    const nextPromptEditors = new Set<DomElement>();
     const clipHtmlParts: string[] = [];
     let nextPillId = 1;
+    const removeLabel = registry.anyMember()?.t("draftTray.removeQuote") ?? "Remove quote";
 
-    for (const ta of candidates) {
-      const rawValue = ta.value;
-      if (!rawValue || !HAS_QUOTE_LINE_RE.test(rawValue)) continue;
-      if (!isChatComposerTextarea(ta)) continue;
+    for (const el of candidates) {
+      const promptEditor = isPromptEditorElement(el);
+      if (!isChatComposerElement(el)) continue;
+      if (promptEditor) nextPromptEditors.add(el);
 
-      const rect = ta.getBoundingClientRect();
+      let paragraphs: DomElement[] | null = null;
+      let lines: string[] = [];
+      if (promptEditor) {
+        paragraphs = promptEditorParagraphs(el);
+        if (paragraphs.length === 0) continue;
+        lines = paragraphs.map((p) => p.textContent ?? "");
+        if (!lines.some((line) => QUOTE_LINE_RE.test(line))) continue;
+      } else {
+        const rawValue = (el as DomTextArea).value;
+        if (!rawValue || !HAS_QUOTE_LINE_RE.test(rawValue)) continue;
+        lines = rawValue.replace(/\r\n?/g, "\n").split("\n");
+      }
+
+      const rect = el.getBoundingClientRect();
       if (rect.width < 40 || rect.height < 16) continue;
       if (
         rect.bottom <= 0 ||
@@ -1203,17 +1347,19 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
         continue;
       }
 
-      nextObserved.add(ta);
+      nextObserved.add(el);
 
-      const cs = window.getComputedStyle(ta);
+      const cs = window.getComputedStyle(el);
       const borderTop = Number.parseFloat(cs.getPropertyValue("border-top-width")) || 0;
       const borderLeft = Number.parseFloat(cs.getPropertyValue("border-left-width")) || 0;
       const padLeft = Number.parseFloat(cs.getPropertyValue("padding-left")) || 0;
       const padRight = Number.parseFloat(cs.getPropertyValue("padding-right")) || 0;
       const clipLeft = rect.left + borderLeft;
       const clipTop = rect.top + borderTop;
-      const clipWidth = ta.clientWidth;
-      const clipHeight = ta.clientHeight;
+      const clipLeftPx = Math.round(clipLeft);
+      const clipTopPx = Math.round(clipTop);
+      const clipWidth = el.clientWidth;
+      const clipHeight = el.clientHeight;
       if (clipWidth < 30 || clipHeight < 14) continue;
 
       const visLeft = Math.max(0, clipLeft);
@@ -1222,38 +1368,14 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
       const visBottom = Math.min(window.innerHeight, clipTop + clipHeight);
       if (visRight - visLeft < 24 || visBottom - visTop < 12) continue;
 
-      // Modal / popover occlusion guard: hide pills immediately if another layer covers this textarea.
+      // Modal / popover occlusion guard: hide pills immediately if another layer covers this composer.
       const sampleX1 = visLeft + Math.min(20, (visRight - visLeft) * 0.25);
       const sampleX2 = (visLeft + visRight) / 2;
       const sampleY = (visTop + visBottom) / 2;
-      if (!isPointUnoccluded(ta, sampleX1, sampleY) || !isPointUnoccluded(ta, sampleX2, sampleY)) {
+      if (!isPointUnoccluded(el, sampleX1, sampleY) || !isPointUnoccluded(el, sampleX2, sampleY)) {
         continue;
       }
 
-      // Sync mirror styles to match the exact wrapping box and typography of this textarea.
-      mirror.style.setProperty("width", `${clipWidth}px`, "important");
-      for (const prop of MIRROR_COPIED_PROPS) {
-        const val = cs.getPropertyValue(prop);
-        if (val) mirror.style.setProperty(prop, val, "important");
-      }
-      if (!cs.getPropertyValue("overflow-wrap")) {
-        mirror.style.setProperty("overflow-wrap", "break-word", "important");
-      }
-
-      const lines = rawValue.replace(/\r\n?/g, "\n").split("\n");
-      mirror.textContent = "";
-      const lineEls: DomElement[] = [];
-      for (const line of lines) {
-        const row = document.createElement("div");
-        row.textContent = line.length > 0 ? line : "\u200b";
-        mirror.appendChild(row);
-        lineEls.push(row);
-      }
-
-      const isActive = document.activeElement === ta;
-      const selStart = ta.selectionStart ?? -1;
-      const selEnd = ta.selectionEnd ?? -1;
-      const scrollTop = ta.scrollTop;
       const innerWidth = Math.max(20, clipWidth - padLeft - padRight);
       const fontSize = Number.parseFloat(cs.getPropertyValue("font-size")) || 13.5;
       const computedLineHeight = Number.parseFloat(cs.getPropertyValue("line-height"));
@@ -1262,82 +1384,131 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
           ? computedLineHeight
           : Math.round(fontSize * 1.45);
       const pillHeight = Math.max(17, Math.min(24, Math.round(lineHeight - 1)));
-
       const bandsHtml: string[] = [];
-      let charOffset = 0;
-      const removeLabel = registry.anyMember()?.t("draftTray.removeQuote") ?? "Remove quote";
 
-      for (let i = 0; i < lines.length; i += 1) {
-        const line = lines[i]!;
-        const lineStart = charOffset;
-        const lineEnd = lineStart + line.length;
-        charOffset = lineEnd + 1;
+      if (promptEditor && paragraphs) {
+        const touchedRange = activeParagraphRange(el, paragraphs);
 
-        if (!QUOTE_LINE_RE.test(line)) continue;
+        for (let i = 0; i < lines.length; i += 1) {
+          const line = lines[i]!;
+          if (!QUOTE_LINE_RE.test(line)) continue;
 
-        // Caret-aware: leave the raw text 100% native when caret/selection overlaps this line.
-        if (
-          isActive &&
-          selStart >= 0 &&
-          selEnd >= 0 &&
-          selStart <= lineEnd &&
-          selEnd >= lineStart
-        ) {
-          continue;
+          // Caret-aware: leave raw ProseMirror paragraph editable when caret/selection overlaps it.
+          if (touchedRange && i >= touchedRange.start && i <= touchedRange.end) continue;
+
+          const pRect = paragraphs[i]!.getBoundingClientRect();
+          if (pRect.width === 0 && pRect.height === 0) continue;
+
+          const rawTop = pRect.top - clipTopPx;
+          const rawBottom = Math.max(pRect.bottom, pRect.top + lineHeight) - clipTopPx;
+          const bandTop = Math.floor(rawTop);
+          const bandHeight = Math.max(Math.ceil(lineHeight), Math.ceil(rawBottom) - bandTop);
+          if (bandTop + bandHeight <= 0 || bandTop >= clipHeight) continue;
+
+          const screenCenterY = clipTopPx + bandTop + Math.min(bandHeight, lineHeight) / 2;
+          if (
+            screenCenterY >= visTop &&
+            screenCenterY <= visBottom &&
+            !isPointUnoccluded(el, sampleX1, screenCenterY)
+          ) {
+            continue;
+          }
+
+          const pillId = `p${nextPillId++}`;
+          pillTargets.set(pillId, { element: el, lineIndex: i });
+          bandsHtml.push(
+            buildQuoteBandHtml({
+              line,
+              pillId,
+              left: Math.round(padLeft),
+              top: bandTop,
+              width: Math.round(innerWidth),
+              height: bandHeight,
+              removeLabel,
+            }),
+          );
+        }
+      } else {
+        const ta = el as DomTextArea;
+        // Sync mirror styles to match the exact wrapping box and typography of this textarea.
+        mirror.style.setProperty("width", `${clipWidth}px`, "important");
+        for (const prop of MIRROR_COPIED_PROPS) {
+          const val = cs.getPropertyValue(prop);
+          if (val) mirror.style.setProperty(prop, val, "important");
+        }
+        if (!cs.getPropertyValue("overflow-wrap")) {
+          mirror.style.setProperty("overflow-wrap", "break-word", "important");
         }
 
-        const rowEl = lineEls[i]!;
-        const bandTop = rowEl.offsetTop - scrollTop;
-        const bandHeight = Math.max(lineHeight, rowEl.offsetHeight);
-        if (bandTop + bandHeight <= 0 || bandTop >= clipHeight) continue;
-
-        const screenCenterY = clipTop + bandTop + Math.min(bandHeight, lineHeight) / 2;
-        if (
-          screenCenterY >= visTop &&
-          screenCenterY <= visBottom &&
-          !isPointUnoccluded(ta, sampleX1, screenCenterY)
-        ) {
-          continue;
+        mirror.textContent = "";
+        const lineEls: DomElement[] = [];
+        for (const line of lines) {
+          const row = document.createElement("div");
+          row.textContent = line.length > 0 ? line : "\u200b";
+          mirror.appendChild(row);
+          lineEls.push(row);
         }
 
-        const content = line.replace(/^>\s+/, "");
-        const compact = parseCompactQuoteLine(content);
-        let iconPath: string = SVG_ICON.quote;
-        let chipHtml = "";
-        let bodyText = content;
-        let monoBody = false;
+        const isActive = document.activeElement === ta;
+        const selStart = ta.selectionStart ?? -1;
+        const selEnd = ta.selectionEnd ?? -1;
+        const scrollTop = ta.scrollTop;
+        let charOffset = 0;
 
-        if (compact?.sourceKind === "file") {
-          iconPath = SVG_ICON.fileCode;
-          chipHtml = `<span class="pill-chip mono">${escapeHtml(compact.caption)}</span>`;
-          bodyText = compact.body;
-          monoBody = !compact.isMarkdown;
-        } else if (compact?.sourceKind === "terminal") {
-          iconPath = SVG_ICON.terminal;
-          chipHtml = `<span class="pill-chip">${escapeHtml(compact.caption)}</span>`;
-          bodyText = compact.body;
-          monoBody = true;
+        for (let i = 0; i < lines.length; i += 1) {
+          const line = lines[i]!;
+          const lineStart = charOffset;
+          const lineEnd = lineStart + line.length;
+          charOffset = lineEnd + 1;
+
+          if (!QUOTE_LINE_RE.test(line)) continue;
+
+          // Caret-aware: leave the raw text 100% native when caret/selection overlaps this line.
+          if (
+            isActive &&
+            selStart >= 0 &&
+            selEnd >= 0 &&
+            selStart <= lineEnd &&
+            selEnd >= lineStart
+          ) {
+            continue;
+          }
+
+          const rowEl = lineEls[i]!;
+          const bandTop = rowEl.offsetTop - scrollTop;
+          const bandHeight = Math.max(lineHeight, rowEl.offsetHeight);
+          if (bandTop + bandHeight <= 0 || bandTop >= clipHeight) continue;
+
+          const screenCenterY = clipTop + bandTop + Math.min(bandHeight, lineHeight) / 2;
+          if (
+            screenCenterY >= visTop &&
+            screenCenterY <= visBottom &&
+            !isPointUnoccluded(ta, sampleX1, screenCenterY)
+          ) {
+            continue;
+          }
+
+          const pillId = `p${nextPillId++}`;
+          pillTargets.set(pillId, { element: ta, lineIndex: i });
+          bandsHtml.push(
+            buildQuoteBandHtml({
+              line,
+              pillId,
+              left: Math.round(padLeft),
+              top: Math.round(bandTop),
+              width: Math.round(innerWidth),
+              height: Math.round(bandHeight),
+              removeLabel,
+            }),
+          );
         }
 
-        const pillId = `p${nextPillId++}`;
-        pillTargets.set(pillId, { textarea: ta, lineIndex: i });
-        bandsHtml.push(
-          `<div class="band" style="left:${padLeft}px;top:${Math.round(bandTop)}px;width:${innerWidth}px;height:${Math.round(bandHeight)}px;">` +
-            `<div class="pill">` +
-            `<span class="pill-icon">${iconSvg(iconPath, 11.5)}</span>` +
-            chipHtml +
-            `<span class="pill-text${monoBody ? " mono" : ""}">${escapeHtml(bodyText)}</span>` +
-            `<button type="button" class="pill-close" data-pill-id="${pillId}" aria-label="${escapeHtml(removeLabel)}" title="${escapeHtml(removeLabel)}">${iconSvg(SVG_ICON.close, 10.5)}</button>` +
-            `</div>` +
-            `</div>`,
-        );
+        mirror.textContent = "";
       }
-
-      mirror.textContent = "";
 
       if (bandsHtml.length === 0) continue;
 
-      const maskBg = sampleOpaqueBackground(ta);
+      const maskBg = sampleOpaqueBackground(el);
       const dark = luminance(maskBg) < 0.5;
       let fg = parseColor(cs.color) ?? (dark ? [228, 228, 232, 1] : [24, 24, 27, 1]);
       if (Math.abs(luminance(fg) - luminance(maskBg)) < 0.32) {
@@ -1353,8 +1524,8 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
       const fontStack = (cs.fontFamily || "system-ui, -apple-system, sans-serif").replace(/"/g, "'");
 
       const clipStyle = [
-        `left:${Math.round(clipLeft)}px`,
-        `top:${Math.round(clipTop)}px`,
+        `left:${clipLeftPx}px`,
+        `top:${clipTopPx}px`,
         `width:${Math.round(clipWidth)}px`,
         `height:${Math.round(clipHeight)}px`,
         `--oq-mask-bg:${css(maskBg)}`,
@@ -1377,16 +1548,48 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
     }
 
     if (resizeObserver) {
-      for (const prev of [...observedTextareas]) {
+      for (const prev of [...observedComposers]) {
         if (!nextObserved.has(prev) || !prev.isConnected) {
           resizeObserver.unobserve(prev);
-          observedTextareas.delete(prev);
+          observedComposers.delete(prev);
         }
       }
-      for (const ta of nextObserved) {
-        if (!observedTextareas.has(ta)) {
-          resizeObserver.observe(ta);
-          observedTextareas.add(ta);
+      for (const el of nextObserved) {
+        if (!observedComposers.has(el)) {
+          resizeObserver.observe(el);
+          observedComposers.add(el);
+        }
+      }
+    }
+
+    if (mutationObserver) {
+      let changed = nextPromptEditors.size !== observedPromptEditors.size;
+      if (!changed) {
+        for (const editor of nextPromptEditors) {
+          if (!observedPromptEditors.has(editor)) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (!changed) {
+        for (const prev of observedPromptEditors) {
+          if (!prev.isConnected) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (changed) {
+        mutationObserver.disconnect();
+        observedPromptEditors.clear();
+        for (const editor of nextPromptEditors) {
+          mutationObserver.observe(editor, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          });
+          observedPromptEditors.add(editor);
         }
       }
     }
@@ -1429,13 +1632,17 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
     const pillId = closeBtn.getAttribute("data-pill-id");
     if (!pillId) return;
     const target = pillTargets.get(pillId);
-    if (!target || !target.textarea.isConnected) return;
+    if (!target || !target.element.isConnected) return;
 
-    const agentId = agentIdForComposer(target.textarea);
+    const agentId = agentIdForComposer(target.element);
     const member = registry.owner(agentId) ?? registry.anyMember();
     if (!member) return;
-    if (!agentId && document.activeElement !== target.textarea) {
-      target.textarea.focus({ preventScroll: true });
+    if (
+      !agentId &&
+      document.activeElement !== target.element &&
+      !target.element.contains(document.activeElement)
+    ) {
+      target.element.focus({ preventScroll: true });
     }
     void member.removeLine(agentId, target.lineIndex).finally(() => {
       scheduleSync(48);
@@ -1476,7 +1683,9 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
       window.clearTimeout(followUpTimer);
       followUpTimer = 0;
       resizeObserver?.disconnect();
-      observedTextareas.clear();
+      mutationObserver?.disconnect();
+      observedComposers.clear();
+      observedPromptEditors.clear();
       pillTargets.clear();
       layerEl.removeEventListener("mousedown", onOverlayMouseDown);
       layerEl.removeEventListener("click", onOverlayClick);
