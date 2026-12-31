@@ -4,8 +4,13 @@ All notable changes to OmniQuote (`omni-quote`) are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-31
+
 ### Fixed
 - **Inline composer quote bubbles on Paseo 0.23+ (`client/web.ts`)**: Extended the Shadow DOM composer bubble overlay to support Paseo 0.23+'s ProseMirror/Tiptap `[data-prompt-editor]` chat composer (measuring `<p>` paragraphs directly, tracking `contenteditable` caret/selection overlap, allowing descendant element hit-testing in occlusion checks, and syncing via `MutationObserver`) while preserving `<textarea>` compatibility.
+
+### Changed
+- **Paseo-native composer quote pill styling (`client/web.ts`)**: Replaced hardcoded purple/indigo tints and the thick left accent stripe with Paseo's neutral surface-elevation palette (`surface1` → `surface2`, `1px` hairline neutral border, `6px` radius, `lineHeight - 2px` height, thin `1.75` Lucide icons, and recessed neutral origin badges) so inline quote pills blend natively across all Paseo light and dark themes.
 
 ## [1.2.2] - 2026-12-30
 
