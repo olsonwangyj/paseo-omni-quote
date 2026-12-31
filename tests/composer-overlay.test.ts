@@ -523,6 +523,7 @@ test("installWebSelectionBar renders quote pills for Paseo 0.23+ [data-prompt-ed
     assert.match(layer.innerHTML, /pill-chip mono">src\/app\.ts:10-12<\/span>/);
     assert.match(layer.innerHTML, /export function run\(\)/);
     assert.match(layer.innerHTML, /Quoted assistant explanation…/);
+    assert.doesNotMatch(layer.innerHTML, /#818cf8|#4f46e5|129,\s*140,\s*248|79,\s*70,\s*229/i);
     assert.equal(harness.observerState.mutationObserved, 1);
 
     // Caret-aware: moving the caret into p0 hides p0's pill while keeping p1's pill visible.

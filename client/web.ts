@@ -726,8 +726,8 @@ const SVG_ICON = {
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 } as const;
 
-function iconSvg(path: string, size = 13.5): string {
-  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+function iconSvg(path: string, size = 13.5, strokeWidth = 2): string {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 }
 
 const BAR_CSS = `
@@ -991,15 +991,14 @@ const COMPOSER_OVERLAY_CSS = `
   gap: 5px;
   max-width: 100%;
   height: var(--oq-pill-h);
-  min-height: 17px;
+  min-height: 18px;
   padding: 0 3px 0 6px;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--oq-pill-bg);
   border: 1px solid var(--oq-pill-border);
-  border-left: 2.5px solid var(--oq-accent);
   font-family: var(--oq-font);
   font-size: var(--oq-pill-fs);
-  line-height: 1.2;
+  line-height: 1;
   color: var(--oq-muted);
   overflow: hidden;
   pointer-events: none;
@@ -1008,23 +1007,26 @@ const COMPOSER_OVERLAY_CSS = `
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  color: var(--oq-accent);
+  color: var(--oq-icon);
 }
 .pill-chip {
   flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
   max-width: 46%;
+  height: calc(var(--oq-pill-h) - 6px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 1px 5px;
+  padding: 0 5px;
   border-radius: 4px;
   background: var(--oq-chip-bg);
-  color: var(--oq-accent);
-  font-weight: 600;
+  color: var(--oq-chip-fg);
+  font-weight: 500;
   font-size: var(--oq-chip-fs);
 }
 .pill-chip.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 }
 .pill-text {
   flex: 1 1 auto;
@@ -1035,7 +1037,7 @@ const COMPOSER_OVERLAY_CSS = `
   color: var(--oq-muted);
 }
 .pill-text.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   font-size: var(--oq-code-fs);
 }
 .pill-close {
@@ -1043,7 +1045,7 @@ const COMPOSER_OVERLAY_CSS = `
   flex: 0 0 auto;
   appearance: none;
   border: 0;
-  margin: 0 0 0 2px;
+  margin: 0 0 0 1px;
   padding: 0;
   width: 16px;
   height: 16px;
@@ -1216,10 +1218,10 @@ function buildQuoteBandHtml(params: {
   return (
     `<div class="band" style="left:${params.left}px;top:${params.top}px;width:${params.width}px;height:${params.height}px;">` +
     `<div class="pill">` +
-    `<span class="pill-icon">${iconSvg(iconPath, 11.5)}</span>` +
+    `<span class="pill-icon">${iconSvg(iconPath, 11.5, 1.75)}</span>` +
     chipHtml +
     `<span class="pill-text${monoBody ? " mono" : ""}">${escapeHtml(bodyText)}</span>` +
-    `<button type="button" class="pill-close" data-pill-id="${params.pillId}" aria-label="${escapeHtml(params.removeLabel)}" title="${escapeHtml(params.removeLabel)}">${iconSvg(SVG_ICON.close, 10.5)}</button>` +
+    `<button type="button" class="pill-close" data-pill-id="${params.pillId}" aria-label="${escapeHtml(params.removeLabel)}" title="${escapeHtml(params.removeLabel)}">${iconSvg(SVG_ICON.close, 10.5, 1.75)}</button>` +
     `</div>` +
     `</div>`
   );
@@ -1383,7 +1385,7 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
         Number.isFinite(computedLineHeight) && computedLineHeight > 0
           ? computedLineHeight
           : Math.round(fontSize * 1.45);
-      const pillHeight = Math.max(17, Math.min(24, Math.round(lineHeight - 1)));
+      const pillHeight = Math.max(18, Math.min(22, Math.round(lineHeight - 2)));
       const bandsHtml: string[] = [];
 
       if (promptEditor && paragraphs) {
@@ -1510,17 +1512,20 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
 
       const maskBg = sampleOpaqueBackground(el);
       const dark = luminance(maskBg) < 0.5;
-      let fg = parseColor(cs.color) ?? (dark ? [228, 228, 232, 1] : [24, 24, 27, 1]);
+      let fg = parseColor(cs.color) ?? (dark ? [250, 250, 250, 1] : [26, 26, 30, 1]);
       if (Math.abs(luminance(fg) - luminance(maskBg)) < 0.32) {
-        fg = dark ? [228, 228, 232, 1] : [24, 24, 27, 1];
+        fg = dark ? [250, 250, 250, 1] : [26, 26, 30, 1];
       }
-      const accent = dark ? "#818cf8" : "#4f46e5";
-      const pillBg = dark ? "rgba(129, 140, 248, 0.12)" : "rgba(79, 70, 229, 0.075)";
-      const pillBorder = dark ? "rgba(129, 140, 248, 0.25)" : "rgba(79, 70, 229, 0.20)";
-      const chipBg = dark ? "rgba(129, 140, 248, 0.18)" : "rgba(79, 70, 229, 0.11)";
-      const pillFs = Math.max(11, Math.round((fontSize - 1.5) * 10) / 10);
-      const chipFs = Math.max(10.5, Math.round((fontSize - 2) * 10) / 10);
-      const codeFs = Math.max(10.5, Math.round((fontSize - 2) * 10) / 10);
+      // Follow Paseo's neutral surface elevation ladder (surface2 over surface1, hairline border,
+      // and muted neutral iconography) so pills blend natively across all Paseo themes.
+      const pillBg = css(mix(maskBg, fg, dark ? 0.065 : 0.04));
+      const pillBorder = css(fg, dark ? 0.12 : 0.10);
+      const chipBg = css(fg, dark ? 0.08 : 0.06);
+      const chipFg = css(fg, dark ? 0.90 : 0.86);
+      const iconFg = css(fg, dark ? 0.56 : 0.50);
+      const pillFs = Math.max(11.5, Math.round((fontSize - 2) * 10) / 10);
+      const chipFs = Math.max(10.5, Math.round((fontSize - 2.5) * 10) / 10);
+      const codeFs = Math.max(10.5, Math.round((fontSize - 2.5) * 10) / 10);
       const fontStack = (cs.fontFamily || "system-ui, -apple-system, sans-serif").replace(/"/g, "'");
 
       const clipStyle = [
@@ -1532,11 +1537,12 @@ function installComposerBubbleOverlay(registry: WebQuoteRegistry): ComposerOverl
         `--oq-pill-bg:${pillBg}`,
         `--oq-pill-border:${pillBorder}`,
         `--oq-chip-bg:${chipBg}`,
-        `--oq-accent:${accent}`,
-        `--oq-muted:${css(fg, 0.78)}`,
-        `--oq-close:${css(fg, 0.48)}`,
-        `--oq-close-hover:${css(fg, 0.92)}`,
-        `--oq-close-hover-bg:${css(fg, dark ? 0.14 : 0.09)}`,
+        `--oq-chip-fg:${chipFg}`,
+        `--oq-icon:${iconFg}`,
+        `--oq-muted:${css(fg, dark ? 0.78 : 0.72)}`,
+        `--oq-close:${css(fg, dark ? 0.44 : 0.40)}`,
+        `--oq-close-hover:${css(fg, dark ? 0.92 : 0.88)}`,
+        `--oq-close-hover-bg:${css(fg, dark ? 0.11 : 0.07)}`,
         `--oq-font:${fontStack}`,
         `--oq-pill-h:${pillHeight}px`,
         `--oq-pill-fs:${pillFs}px`,
